@@ -124,7 +124,7 @@ def napuni(items, averager, vnormals, pool=None):
         if vrat:
             h *= smooth(1.40, 1.44, V[:, 2])
         if peta:
-            h *= smooth(0.24, 0.17, V[:, 2]) * smooth(0.03, 0.05, V[:, 1])
+            h *= smooth(0.221, 0.144, V[:, 2]) * smooth(0.03, 0.05, V[:, 1])
         D = n * h[:, None]
         D[:, 0] *= np.where(it["side"] == "M", 0.0, smooth(0.0, 0.012, V[:, 0]))
         M = averager(it["T"], len(V))

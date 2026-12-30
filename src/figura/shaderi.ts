@@ -116,6 +116,7 @@ void main(){
   float prekid = smoothstep(.18, .62, fbm(vObj * 38. + 3.1));
   float sir = mix(.40, .085, smoothstep(.16, .88, ton)) * mix(.60, 1.15, prekid);
   float aa = max(fwidth(greben), .02);
+  if (vrsta == 1) sir *= mix(.62, 1., st.r);           // ovojnica: tanke niti, oblik nose pločice
   float zleb = (1. - smoothstep(sir - aa, sir + aa + .10, greben)) * vidi;
   float finL = (1. - smoothstep(.10, .10 + max(fwidth(fino), .12) + .22, fino)) * vidiF * mix(.55, .18, ton);
   float finS = (1. - smoothstep(.05, .45, fino2)) * vidiF * .22;
@@ -138,14 +139,15 @@ void main(){
     cr = mix(slabo, cr, smoothstep(0., .5, uloga));
     cr = mix(cr, jako, smoothstep(.55, 1., uloga) * st.r);
     // ovojnica trbušnjaka: maslinasto-siva kao aponeuroza, crveni se kad mišić radi
-    vec3 siv = ramp(S(vec3(38,38,34)), S(vec3(104,104,92)), S(vec3(174,172,152)), S(vec3(238,236,222)), t);
+    vec3 siv = ramp(S(vec3(34,38,38)), S(vec3(98,103,97)), S(vec3(178,179,162)), S(vec3(247,245,234)), clamp((t - .46) * 1.26 + .47, 0., 1.));
     vec3 mis = vrsta == 1 ? mix(siv, cr, st.r) : cr;
     vec3 bel = ramp(S(vec3(66,78,88)), S(vec3(138,154,166)), S(vec3(200,212,220)), S(vec3(246,249,250)), t + .03);
     float jeTet = vrsta == 2 ? 1. : tet;
     boja = mix(mis, bel, jeTet);
+    if (vrsta == 1 || vrsta == 2) boja *= 1. - .50 * vBoja.b * (1. - smoothstep(.03, .26, ao));   // pupak
     vec3 mast = mix(vrsta == 1 ? mix(S(vec3(44,43,36)), S(vec3(58,14,18)), st.r) : S(vec3(56,16,20)), S(vec3(96,112,124)), jeTet);
     float crta = max(zleb * mix(.92, .42, jeTet), max(finL, finS * .7) * mix(1., .9, jeTet));
-    boja = mix(boja, mast, clamp(crta, 0., 1.) * .93);
+    boja = mix(boja, mast, clamp(crta, 0., 1.) * (vrsta == 1 ? mix(.70, .93, st.r) : .93));
   } else if (vrsta <= 5) {
     float zr = fbm(vObj * vec3(160., 60., 160.));
     float t = clamp(ton * 1.12 + .06 + (zr - .5) * .10, 0., 1.);

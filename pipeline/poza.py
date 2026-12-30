@@ -87,6 +87,13 @@ def about(p, rot, move=(0, 0, 0)):
     return M
 
 
+def meko(t, r=0.16):
+    """Kao np.clip(t, 0, 1), ali bez preloma na krajevima."""
+    a = np.where(t < r, np.clip(t + r, 0, None) ** 2 / (4 * r), t)
+    b = np.clip(1 + r - t, 0, None) ** 2 / (4 * r)
+    return np.where(t > 1 - r, 1 - b, a)
+
+
 def ap(M, p):
     return np.asarray(p) @ M[:3, :3].T + M[:3, 3]
 
@@ -121,9 +128,9 @@ STAV = dict(
     glava=dict(nagib=2.0, okret=14.0, napred=2.0),
     # stopalo: jastučić stopala na podu (x, y), okret prstiju upolje, podignuta peta, koleno upolje
     D=dict(stopalo=(0.090, -0.015), okret=12.0, peta=0.0, koleno=8.0,
-           pojas=-4.0, odmak=2.0, ruka_napred=-2.0, uvrtanje=12.0, lakat=14.0, pronacija=62.0, saka=3.0, prsti=1.0),
+           pojas=-2.5, odmak=0.0, ruka_napred=-3.0, uvrtanje=2.0, lakat=14.0, pronacija=78.0, saka=2.0, prsti=1.0),
     L=dict(stopalo=(0.265, -0.180), okret=33.0, peta=8.0, koleno=35.0,
-           pojas=-3.0, odmak=6.0, ruka_napred=-9.0, uvrtanje=15.0, lakat=30.0, pronacija=50.0, saka=9.0, prsti=0.8),
+           pojas=-2.0, odmak=-4.0, ruka_napred=-6.0, uvrtanje=8.0, lakat=20.0, pronacija=74.0, saka=4.0, prsti=0.8),
 )
 
 
@@ -203,7 +210,7 @@ class Poza:
         hip, kne, ank = d(H.HIP), d(H.KNE), d(H.ANK)
 
         # noga: od stopala naviše
-        ball = np.array([ank[0] + 0.012, cl["nozni_prsti"][:, 1].max() - 0.012, 0.018])
+        ball = np.array([ank[0] + 0.012, cl["nozni_prsti"][:, 1].max() - 0.012, 0.018 + H.TLO * self.level])
         yaw = R(Z, st["okret"])
         Rf = yaw @ R(X, st["peta"])
         ball2 = np.array([*st["stopalo"], ball[2]])
@@ -305,7 +312,7 @@ class Poza:
             # struk se savija celom visinom, a donja rebra se pritom približe jedno drugom,
             # umesto da se sve sabije između poslednjeg rebra i karlice
             lanac = [seg.index(s) for s in ("karlica", "L5", "L4", "L3", "L2", "L1", "grudi")]
-            t = np.clip((z - STRUK[0]) / (STRUK[1] - STRUK[0]), 0, 1)
+            t = meko((z - STRUK[0]) / (STRUK[1] - STRUK[0]))
             t = 6 * (0.6 * t + 0.4 * t * t * (3 - 2 * t))
             H_ = np.zeros_like(W)
             for i, k in enumerate(lanac):
