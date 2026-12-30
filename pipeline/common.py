@@ -429,3 +429,29 @@ class Occluder:
             hit = t < dist * 0.999
             acc += np.where(hit, np.clip(t / dist, 0, 1) ** 1.0 * 0.6, 1.0)
         return acc / rays
+
+
+def izgladi_zareze(V, T, najvise=0.002):
+    """Izvorne mreže imaju sitne useke u površini. Izravnaju se samo oni, najviše za 2 mm; oblik i ivice ostaju."""
+    e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
+    f = np.tile(np.arange(len(T)), 3)
+    o = np.lexsort(e.T)
+    e, f = e[o], f[o]
+    m = np.flatnonzero((e[1:] == e[:-1]).all(1))
+    A, B = f[m], f[m + 1]
+    t = V[T]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None]
+    c = t.mean(1)
+    los = ((n[A] * n[B]).sum(1) < 0.35) & (((c[B] - c[A]) * n[A]).sum(1) > 0)
+    M = averager(T, len(V))
+    w = np.zeros(len(V))
+    w[np.unique(T[np.r_[A[los], B[los]]])] = 1
+    w = np.maximum(w, np.minimum(1, 1.5 * (M @ w)))
+    Q = V.copy()
+    for _ in range(12):
+        Q += 0.5 * w[:, None] * (M @ Q - Q)
+        Q -= 0.52 * w[:, None] * (M @ Q - Q) * 0.9
+    D = Q - V
+    d = np.linalg.norm(D, axis=1)
+    return V + D * np.minimum(1, najvise / np.maximum(d, 1e-12))[:, None]

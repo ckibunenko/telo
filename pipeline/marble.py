@@ -65,7 +65,7 @@ def lathe(profile, seg=128):
     return V, np.array(T)
 
 
-def plinth(top=0.004, R=0.36, H=0.080):
+def plinth(top=0.004, R=0.39, H=0.080):
     """Okruglo postolje sa klasičnim profilom."""
     prof = [(0.0005, 0)]
     prof += [(R * t, 0) for t in np.linspace(0.08, 0.93, 16)]

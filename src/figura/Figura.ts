@@ -200,21 +200,16 @@ export class Figura {
     const cvorovi: THREE.Mesh[] = []
     gltf.scene.traverse((o) => (o as THREE.Mesh).isMesh && cvorovi.push(o as THREE.Mesh))
     for (const m of cvorovi) {
-      const g = this.prevedi(m.geometry)
       const { layer, side } = this.podaciCvora(m)
+      const g = this.prevedi(m.geometry, side === 'D')
       const grupa = new THREE.Group()
-      const levi = new THREE.Mesh(g, this.mat)
-      levi.matrixAutoUpdate = false
-      levi.matrix.copy(m.matrixWorld)
-      levi.frustumCulled = false
-      grupa.add(levi)
-      if (side === 'L') {
-        const desni = new THREE.Mesh(g, this.mat)
-        desni.matrixAutoUpdate = false
-        desni.matrix.makeScale(-1, 1, 1).multiply(m.matrixWorld)
-        desni.frustumCulled = false
-        grupa.add(desni)
-      }
+      const mreza = new THREE.Mesh(g, this.mat)
+      mreza.matrixAutoUpdate = false
+      // desna strana je zapisana u ogledalu, da deli trouglove i vlakna sa levom
+      if (side === 'D') mreza.matrix.makeScale(-1, 1, 1)
+      mreza.matrix.multiply(m.matrixWorld)
+      mreza.frustumCulled = false
+      grupa.add(mreza)
       this.scena.add(grupa)
       if (!this.slojevi.has(layer)) this.slojevi.set(layer, [])
       this.slojevi.get(layer)!.push(grupa)
@@ -237,7 +232,7 @@ export class Figura {
   }
 
   /** glTF imena atributa -> imena u shaderu */
-  private prevedi(g: THREE.BufferGeometry) {
+  private prevedi(g: THREE.BufferGeometry, desno: boolean) {
     const o = new THREE.BufferGeometry()
     o.setIndex(g.index)
     o.setAttribute('position', g.attributes.position)
@@ -247,7 +242,7 @@ export class Figura {
     o.setAttribute('aVlakno', g.attributes.uv ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2))
     const deo = new Float32Array(n)
     const u1 = g.attributes.uv1
-    if (u1) for (let i = 0; i < n; i++) deo[i] = Math.round((u1.getX(i) * 65535) / 64)
+    if (u1) for (let i = 0; i < n; i++) deo[i] = Math.round((u1.getX(i) * 65535) / 64) + (desno ? N : 0)
     o.setAttribute('aDeo', new THREE.BufferAttribute(deo, 1))
     return o
   }
@@ -591,20 +586,19 @@ export class Figura {
     const ocene = { leva: 0, desna: 0 }
     for (const id of idjevi)
       for (const deo of this.poId.get(id) ?? [])
-        for (const a of deo.anchors)
-          for (const s of deo.sides.includes('L') ? [1, -1] : [1]) {
-            const k: Sidro = { deo, p: [a[0] * s, a[1], a[2]], n: [a[3] * s, a[4], a[5]] }
-            const { x, y, f } = this.projektuj(k)
-            if (f < 0.12) continue
-            const g = this.slobodno
-            if (x < g.l || y < g.t || x > g.r || y > g.b || this.gidNa(x, y) !== deo.gid) continue
-            const ocena = f * Math.max(0.2, this.aktivnost[id] ?? 1) + 0.0006 * Math.abs(x - osa)
-            const strana = x < osa ? 'leva' : 'desna'
-            if (!naj[strana] || ocena > ocene[strana]) {
-              naj[strana] = k
-              ocene[strana] = ocena
-            }
+        for (const a of deo.anchors) {
+          const k: Sidro = { deo, p: [a[0], a[1], a[2]], n: [a[3], a[4], a[5]] }
+          const { x, y, f } = this.projektuj(k)
+          if (f < 0.12) continue
+          const g = this.slobodno
+          if (x < g.l || y < g.t || x > g.r || y > g.b || this.gidNa(x, y) !== deo.gid) continue
+          const ocena = f * Math.max(0.2, this.aktivnost[id] ?? 1) + 0.0006 * Math.abs(x - osa)
+          const strana = x < osa ? 'leva' : 'desna'
+          if (!naj[strana] || ocena > ocene[strana]) {
+            naj[strana] = k
+            ocene[strana] = ocena
           }
+        }
     return naj
   }
 

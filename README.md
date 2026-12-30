@@ -37,11 +37,11 @@ f.postaviAktivnost({ pec_sternalni: 1, triceps_duga: 0.6 })
 
 ## Izmena 3D modela
 
-`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
+`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, punoća mišića u `pipeline/masa.py`, stav u `pipeline/poza.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
 
 ## Poreklo i licence
 
-- Mišići i kosti: [Z-Anatomy](https://www.z-anatomy.com), CC BY-SA 4.0, na osnovu BodyParts3D, © The Database Center for Life Science, CC BY 4.0. Oblik je izmenjen u herojsku građu, a površine su ponovo izrađene.
+- Mišići i kosti: [Z-Anatomy](https://www.z-anatomy.com), CC BY-SA 4.0, na osnovu BodyParts3D, © The Database Center for Life Science, CC BY 4.0. Oblik je izmenjen u atletsku građu, telo je postavljeno u stav, a površine su ponovo izrađene.
 - Glava: sken odlivka Herkula Farnese (KAS701), Statens Museum for Kunst, javno vlasništvo.
 - Font: Archivo, SIL Open Font License 1.1.
 

@@ -45,9 +45,11 @@ describe('anatomija pokreta', () => {
 
 describe('položaj delova u 3D modelu', () => {
   const delovi: { id: string; anchors: number[][] }[] = JSON.parse(readFileSync('public/model/telo.json', 'utf8')).parts
-  const sred = (id: string, osa: 0 | 1 | 2) => {
-    const a = delovi.filter((d) => d.id === id).flatMap((d) => d.anchors)
-    return a.reduce((s, x) => s + x[osa], 0) / a.length
+  // telo je u stavu, pa se leva (1) i desna (-1) strana proveravaju posebno
+  const sred = (id: string, osa: 0 | 1 | 2, strana: 1 | -1) => {
+    const a = delovi.filter((d) => d.id === id).flatMap((d) => d.anchors).filter((x) => x[6] === strana)
+    expect(a.length, `${id}, strana ${strana}`).toBeGreaterThan(0)
+    return (a.reduce((s, x) => s + x[osa], 0) / a.length) * (osa === 0 ? strana : 1)
   }
   // osa 0 = od sredine ka spolja, 1 = naviše, 2 = napred
   it.each([
@@ -59,7 +61,18 @@ describe('položaj delova u 3D modelu', () => {
     ['gastroknemius_spoljasnji', 'gastroknemius_unutrasnji', 0], ['gluteus_medius', 'gluteus_maximus', 1],
     ['biceps_duga', 'triceps_duga', 2], ['rectus_femoris', 'biceps_femoris_duga', 2], ['tibialis_anterior', 'soleus', 2],
     ['rhomboid_minor', 'rhomboid_major', 1], ['infraspinatus', 'teres_major', 1], ['flexor_carpi_radialis', 'flexor_carpi_ulnaris', 0],
-  ] as const)('%s je ispred/iznad/spolja u odnosu na %s (osa %i)', (a, b, osa) => expect(sred(a, osa)).toBeGreaterThan(sred(b, osa)))
+  ] as const)('%s je ispred/iznad/spolja u odnosu na %s (osa %i)', (a, b, osa) => {
+    for (const strana of [1, -1] as const) expect(sred(a, osa, strana), `strana ${strana}`).toBeGreaterThan(sred(b, osa, strana))
+  })
+})
+
+describe('mesta za natpise', () => {
+  it.each(['telo', 'telo-lak'])('%s: prednji zupčasti se obeležava na boku, ne na vratu', (model) => {
+    const delovi: { id: string; anchors: number[][] }[] = JSON.parse(readFileSync(`public/model/${model}.json`, 'utf8')).parts
+    const visine = delovi.filter((d) => d.id === 'serratus').flatMap((d) => d.anchors.map((a) => a[1]))
+    expect(visine.length).toBeGreaterThan(4)
+    expect(Math.max(...visine)).toBeLessThan(1.33)
+  })
 })
 
 describe('pretraga', () => {

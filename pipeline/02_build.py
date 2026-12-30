@@ -1,6 +1,6 @@
 """Korak 2: od sirovih mreža pravi figuru za prikaz.
 
-python 02_build.py raw_dir izlaz_dir [--lod 1.0] [--level 1.18]
+python 02_build.py raw_dir izlaz_dir [--lod 1.0] [--level 1.0]
 
 Obrađuje se samo leva strana i srednja linija; desna se u prikazu dobija preslikavanjem.
 """
@@ -18,15 +18,18 @@ from scipy.spatial import cKDTree
 import common as c
 import hercules
 import marble
+import masa
+import poza
 
 ap = argparse.ArgumentParser()
 ap.add_argument("raw")
 ap.add_argument("out")
 ap.add_argument("--lod", type=float, default=1.0)
-ap.add_argument("--level", type=float, default=1.18)
+ap.add_argument("--level", type=float, default=1.0)
 ap.add_argument("--rays", type=int, default=64)
 ap.add_argument("--head", default="")
 ap.add_argument("--headtris", type=int, default=70000)
+ap.add_argument("--proba", default="", help="samo oblik i stav, u .npz za preview.py")
 args = ap.parse_args()
 ROOT = Path(__file__).resolve().parent.parent
 t0 = time.time()
@@ -108,17 +111,27 @@ ABDOMEN = {"External abdominal oblique muscle", "Internal abdominal oblique musc
            "Rectus abdominis muscle", "Linea alba", "Pyramidalis muscle"}
 
 
-def drape(V, T, items):
-    """Smokvin list naleže na telo: prati ublaženu prednju površinu ispod sebe."""
+def world_mesh(items):
+    """Postavljeno telo, obe strane, kao jedna mreža."""
+    Vs, Ts, off = [], [], 0
+    for i in items:
+        for k, P in i["poz"].items():
+            Vs.append(P * [-1, 1, 1] if k == "D" else P)
+            Ts.append((i["T"][:, ::-1] if k == "D" else i["T"]) + off)
+            off += len(P)
+    return np.concatenate(Vs), np.concatenate(Ts)
+
+
+def drape(V, T, items, karlica):
+    """Smokvin list naleže na telo: u prostoru karlice prati ublaženu prednju površinu ispod sebe."""
     from scipy.ndimage import gaussian_filter, grey_opening, map_coordinates
 
-    body = [it for it in items if it["kind"] != "marble"]
-    n = np.cumsum([0] + [len(it["V"]) for it in body])
-    occ = c.Occluder(np.concatenate([it["V"] for it in body]), np.concatenate([it["T"] + k for it, k in zip(body, n)]))
+    B, BT = world_mesh([it for it in items if it["kind"] != "marble"])
+    occ = c.Occluder(poza.ap(np.linalg.inv(karlica), B), BT)
     step = 0.003
     gx, gz = np.arange(-0.11, 0.111, step), np.arange(0.68, 0.96, step)
     X, Z = np.meshgrid(gx, gz, indexing="ij")
-    o = np.stack([np.abs(X), np.full_like(X, -0.4), Z], -1).reshape(-1, 3).astype(np.float32)
+    o = np.stack([X, np.full_like(X, -0.4), Z], -1).reshape(-1, 3).astype(np.float32)
     d = np.tile(np.array([[0, 1, 0]], np.float32), (len(o), 1))
     t = np.asarray(occ.scene.run(o, d, np.full(len(o), 0.36, np.float32), query="DISTANCE"), float)
     y = np.minimum(t, 0.36).reshape(X.shape) - 0.4
@@ -128,7 +141,7 @@ def drape(V, T, items):
     relief = V[:, 1] - V[:, 1].max()  # ispupčenje lista, ka napred je negativno
     V = V.copy()
     V[:, 1] = under + 0.45 * relief - 0.0010
-    return V, T
+    return poza.ap(karlica, V), T
 
 
 def tuck(it, V):
@@ -150,13 +163,14 @@ def tuck(it, V):
         V[:, 0] -= 0.004 * S(1.375, 1.33, V[:, 2]) * np.sign(V[:, 0])
     elif it["id"] in ("sternokleidomastoid", "digastricus", "omohyoideus", "sternohyoideus"):
         k = S(1.445, 1.515, V[:, 2])  # iza brade
-        V[:, 1] += 0.014 * k * S(0.03, -0.02, V[:, 1])
-        V[:, 0] *= 1 - 0.32 * k
+        V[:, 1] += 0.012 * k * S(0.03, -0.02, V[:, 1])
+        V[:, 0] *= 1 - 0.14 * k
     if it["id"] not in ("lobanja", "donja_vilica", "zubi"):
         # ceo zadnji vrat istim poljem ulazi pod mermernu kosu, pa slojevi ostaju u redu
         k = S(1.505, 1.575, V[:, 2]) * S(0.0, 0.055, V[:, 1])
         V[:, 1] -= 0.017 * k
         V[:, 0] *= 1 - 0.10 * k
+        V[:, 2] += 0.016 * S(1.515, 1.560, V[:, 2]) * S(-0.030, 0.005, V[:, 1])
     return V
 
 
@@ -197,6 +211,8 @@ def prep_muscle(job):
         k = 1.7
     big = row["layer"] == 1 and area > 0.004 and row["region"] not in ("glava", "grlo", "šaka", "stopalo")
     V, T = c.remesh(V0, T0, size_h(area, k), max_tris=int(17000 * args.lod), smooth=14 if big else 4)
+    if row["layer"] == 1 and row["region"] != "glava":
+        V = c.izgladi_zareze(V, T)
     if "pectoralis major" in name:  # grudni mišići se gotovo dodiruju na grudnoj kosti
         V[:, 0] -= 0.0095 * np.exp(-((np.maximum(V[:, 0] - 0.012, 0) / 0.035) ** 2)) * hercules.smooth(1.205, 1.25, V[:, 2])
     d, i = cKDTree(V0).query(V, k=6)
@@ -284,6 +300,9 @@ def run(job):
 def finish(it):
     V, T = it["V"], it["T"]
     N = c.vnormals(V, T)
+    # ono što se razlikuje po strani: položaj, normala i senke
+    strane = list(it["poz"])
+    paket = np.concatenate([np.c_[it["poz"][k], it["nor"][k], it["ao"][k]] for k in strane], axis=1)
     if it["kind"] in ("muscle", "sheath", "white"):
         area = c.face_geo(V, T)[1].sum()
         ext = np.linalg.norm(V.max(0) - V.min(0))
@@ -355,16 +374,20 @@ def finish(it):
         if m:
             X = c.rotate(X, N, np.radians(float(m.group(1))) * np.sin(np.pi * np.clip(u, 0, 1)) ** 0.5)
         S = hercules.smooth
-        sloboda = np.maximum.reduce([S(0.42, 0.18, it["ao"][:, 1]), S(0.35, 0.65, it["ten"]), S(0.08, 0.02, u), S(0.92, 0.98, u)])
+        sloboda = np.maximum.reduce([S(0.42, 0.18, np.mean([a[:, 1] for a in it["ao"].values()], axis=0)), S(0.35, 0.65, it["ten"]), S(0.08, 0.02, u), S(0.92, 0.98, u)])
         ph, bad, T, tacke = c.stripes(V, T, N, X, nu, sloboda, seed=zlib.crc32(it["src"].encode()) % 1000)
-        T, V, N, ten, u, ao, edge = c.extend(T, tacke, V, N, it["ten"], u, it["ao"], it["edge"])
-        T2, phase, V2, N2, ten, u2, ao, edge = c.split_corners(T, ph, V, N, ten, u, ao, edge)
-        N2 = N2 / np.maximum(np.linalg.norm(N2, axis=1), 1e-12)[:, None]
+        T, paket, ten, u, edge = c.extend(T, tacke, paket, it["ten"], u, it["edge"])
+        T2, phase, paket, ten, u2, edge = c.split_corners(T, ph, paket, ten, u, edge)
         phase = phase - np.floor(phase.min() / (2 * np.pi)) * 2 * np.pi
     else:
-        T2, V2, N2, ten, ao, edge = T, V, N, it["ten"], it["ao"], it["edge"]
+        T2, ten, edge = T, it["ten"], it["edge"]
         phase, u2, bad = np.zeros(len(V)), np.zeros(len(V)), 0
-    it.update(V=V2, T=T2, N=N2, ten=ten, u=u2, ao=ao, edge=edge, phase=phase, prekidi=bad)
+    it["ao"] = {}
+    for q, k in enumerate(strane):
+        p = paket[:, 8 * q : 8 * q + 8]
+        it["poz"][k], it["ao"][k] = p[:, :3], p[:, 6:]
+        it["nor"][k] = p[:, 3:6] / np.maximum(np.linalg.norm(p[:, 3:6], axis=1), 1e-12)[:, None]
+    it.update(T=T2, ten=ten, u=u2, edge=edge, phase=phase, prekidi=bad)
     return it
 
 
@@ -418,6 +441,8 @@ def main():
         items.sort(key=lambda a: (a["kind"], a["layer"], a["src"]))
         log("pripremljeno", len(items), "delova,", sum(len(i["T"]) for i in items), "trouglova")
 
+        masa.prsti(items)
+        masa.prsti(items, "clanci_prstiju_stopala", 1.25, lambda V: V[:, 2] < 0.05)
         for it in items:
             if it["name"] in ABDOMEN:
                 it["V"] = abs_bulge(it["V"], args.level)
@@ -426,6 +451,8 @@ def main():
             it["V"] = tuck(it, it["V"])
             it["V"] = hercules.deform(it["V"], args.level)
             it["N"] = c.vnormals(it["V"], it["T"])
+        masa.napuni(items, c.averager, c.vnormals, pool)
+        log("mase popunjene")
         ids = {}
         for it in items:
             it["gid"] = ids.setdefault(it["id"] + ("#" if it["kind"] == "sheath" else ""), len(ids) + 1)
@@ -438,7 +465,6 @@ def main():
         if args.head:
             marble_item("glava_mermer", *marble.head(args.head, int(args.headtris)))
         marble_item("postolje", *marble.plinth(), region="postolje")
-        marble_item("smokvin_list", *drape(*marble.fig_leaf(), items))
 
         # granice i izbočenje po slojevima
         for layer in (1, 2, 3):
@@ -457,7 +483,7 @@ def main():
             if it["kind"] in ("muscle", "sheath"):
                 area = c.face_geo(it["V"], it["T"])[1].sum()
                 W = area / (2 * np.linalg.norm(np.ptp(it["V"], axis=0)))
-                a = {1: 0.0055, 2: 0.003, 3: 0.0012}[it["layer"]]
+                a = {1: 0.0046, 2: 0.003, 3: 0.0012}[it["layer"]]
                 if it["region"] in ("glava", "grlo", "karlica", "šaka", "stopalo"):
                     a *= 0.3
                 A = min(a, 0.055 * W)
@@ -474,21 +500,41 @@ def main():
                 it["N"] = c.vnormals(it["V"], it["T"])
             it["edge"] = np.exp(-((it.get("dist", np.full(len(it["V"]), 0.03)) / 0.0045) ** 2))
         log("građa i izbočenje gotovi")
+        if args.proba:
+            import pickle
+            k = ("V", "T", "side", "kind", "region", "id", "name", "layer")
+            pickle.dump([{q: i[q] for q in k} for i in items], open(args.proba + ".pkl", "wb"))
+
+        # stav: leva i desna strana dobijaju svoja temena (desna je zapisana u ogledalu)
+        pz = poza.Poza(items, args.level)
+        for side, keys in (("L", "LD"), ("M", "M")):
+            grp = [i for i in items if i["side"] == side and i["kind"] != "marble"]
+            seg, W = pz.tezine_delova(grp)
+            V = np.concatenate([i["V"] for i in grp])
+            n = np.cumsum([0] + [len(i["V"]) for i in grp])
+            for i in grp:
+                i["poz"] = {}
+            for k in keys:
+                Q = pz.primeni(V, k, (seg, W))
+                for i, a, b in zip(grp, n, n[1:]):
+                    i["poz"][k] = Q[a:b]
+        for i in items:
+            if i["kind"] == "marble":
+                i["poz"] = {"M": poza.ap(pz.M["M"]["glava"], i["V"]) if i["id"] == "glava_mermer" else i["V"]}
+        marble_item("smokvin_list", *drape(*marble.fig_leaf(), items, pz.M["M"]["karlica"]))
+        items[-1].update(poz={"M": items[-1]["V"]}, edge=np.zeros(len(items[-1]["V"])))
+        for i in items:
+            i["nor"] = {k: c.vnormals(P, i["T"]) for k, P in i["poz"].items()}
+        log("stav gotov, savijena kolena (L, D):", *(round(k) for k in pz.koleno.values()))
+        if args.proba:
+            vide = items
+            V, T = world_mesh([i for i in vide if i["region"] != "glava" and i["id"] not in ("lobanja", "donja_vilica", "zubi")])
+            np.savez(args.proba, V=V, T=T, C=np.tile((0.62, 0.57, 0.50), (len(V), 1)))
+            return
 
         # senke: [sve prisutno, samo svoj i dublji slojevi]
         def scene(pred):
-            Vs, Ts, off = [], [], 0
-            for i in items:
-                if not pred(i):
-                    continue
-                Vs.append(i["V"])
-                Ts.append(i["T"] + off)
-                off += len(i["V"])
-                if i["side"] == "L":
-                    Vs.append(i["V"] * [-1, 1, 1])
-                    Ts.append(i["T"][:, ::-1] + off)
-                    off += len(i["V"])
-            return c.Occluder(np.concatenate(Vs), np.concatenate(Ts))
+            return c.Occluder(*world_mesh([i for i in items if pred(i)]))
 
         isbone = lambda i: i["kind"] in ("kost", "hrskavica", "veza")
         rank = lambda i: 4 if isbone(i) else 1 if i["kind"] == "marble" else i["layer"]
@@ -497,11 +543,15 @@ def main():
         occ = {1: scene(lambda i: not lice(i)), 2: scene(lambda i: rank(i) >= 2 or stoji(i) or lice(i)),
                3: scene(lambda i: rank(i) >= 3 or stoji(i)), 4: scene(lambda i: isbone(i) or stoji(i))}
         for it in items:
-            full = occ[1].ao(it["V"], it["N"], rays=args.rays)
-            own = full if rank(it) == 1 and not lice(it) and not stoji(it) else occ[4 if stoji(it) else max(2, rank(it))].ao(it["V"], it["N"], rays=args.rays)
-            M = c.averager(it["T"], len(full))
-            it["ao"] = np.c_[full, own]
-            it["ao"] = 0.5 * it["ao"] + 0.5 * (M @ it["ao"])
+            M = c.averager(it["T"], len(it["V"]))
+            it["ao"] = {}
+            for k in it["poz"]:
+                s = np.array([-1 if k == "D" else 1, 1, 1])
+                P, N = it["poz"][k] * s, it["nor"][k] * s
+                full = occ[1].ao(P, N, rays=args.rays)
+                own = full if rank(it) == 1 and not lice(it) and not stoji(it) else occ[4 if stoji(it) else max(2, rank(it))].ao(P, N, rays=args.rays)
+                a = np.c_[full, own]
+                it["ao"][k] = 0.5 * a + 0.5 * (M @ a)
         log("senke gotove")
         items = pool.map(finish, items, chunksize=2)
         items.sort(key=lambda a: (a["kind"], a["layer"], a["src"]))
@@ -525,23 +575,24 @@ def main():
 
     pmax = max(float(i["phase"].max()) for i in items)
     for (rk, side), its in sorted(groups.items()):
-        vo, V, N, T, C, UV, G = 0, [], [], [], [], [], []
+        vo, T, UV, G = 0, [], [], []
         for i in its:
-            V.append(i["V"])
-            N.append(i["N"])
+            n = len(i["ten"])
             T.append(i["T"] + vo)
-            C.append(np.c_[i["ten"], i["ao"][:, 0], i["edge"], i["ao"][:, 1]])
             UV.append(np.c_[i["phase"] / pmax, np.clip(i["u"], 0, 1)])
-            G.append(np.full(len(i["V"]), i["gid"]))
-            vo += len(i["V"])
+            G.append(np.full(n, i["gid"]))
+            vo += n
         # Blender/atlas (z gore, -y napred) -> three.js (y gore, z napred)
         swap = lambda a: np.c_[a[:, 0], a[:, 2], -a[:, 1]].astype(np.float32)
-        spec.append(dict(name=f"sloj{rk}_{side}", layer=rk, side=side, verts=vo, tris=int(sum(len(t) for t in T)),
-                         position=put(swap(np.concatenate(V))), normal=put(swap(np.concatenate(N))),
-                         color=put((np.clip(np.concatenate(C), 0, 1) * 255).round().astype(np.uint8)),
-                         uv=put(np.concatenate(UV).astype(np.float32)),
-                         gid=put(np.concatenate(G).astype(np.float32)),
-                         index=put(np.concatenate(T).astype(np.uint32))))
+        # leva i desna strana dele vlakna, broj dela i trouglove
+        zajedno = dict(uv=put(np.concatenate(UV).astype(np.float32)), gid=put(np.concatenate(G).astype(np.float32)),
+                       index=put(np.concatenate(T).astype(np.uint32)))
+        for k in "LD" if side == "L" else "M":
+            C = np.concatenate([np.c_[i["ten"], i["ao"][k][:, 0], i["edge"], i["ao"][k][:, 1]] for i in its])
+            spec.append(dict(name=f"sloj{rk}_{k}", layer=rk, side=k, verts=vo, tris=int(sum(len(t) for t in T)),
+                             position=put(swap(np.concatenate([i["poz"][k] for i in its]))),
+                             normal=put(swap(np.concatenate([i["nor"][k] for i in its]))),
+                             color=put((np.clip(C, 0, 1) * 255).round().astype(np.uint8)), **zajedno))
 
     # tačke za natpise: istureno, vidljivo, daleko od ivice
     parts = {}
@@ -561,34 +612,38 @@ def main():
             sr, la, _ = names[it["id"]]
             region = "skelet"
         p = parts.setdefault(it["gid"], dict(gid=it["gid"], id="rectus_abdominis" if it["kind"] == "sheath" else it["id"], sr=sr, la=la, region=region, kind=it["kind"],
-                                             layer=9, sides="", pts=[]))
+                                             layer=9, sides="", pts={}))
         p["layer"] = min(p["layer"], 4 if region == "skelet" else it["layer"])
         if it["side"] not in p["sides"]:
             p["sides"] += it["side"]
-        p["pts"].append((it["V"], it["N"], it["ao"], it["edge"], it["ten"]))
+        for k in it["poz"]:
+            s = np.array([-1 if k == "D" else 1, 1, 1])
+            p["pts"].setdefault(k, []).append((it["poz"][k] * s, it["nor"][k] * s, it["ao"][k], it["edge"], it["ten"]))
     for p in parts.values():
-        pts = p.pop("pts")
-        V, N, ao, edge, ten = (np.concatenate([q[k] for q in pts]) for k in range(5))
-        vis = ao[:, 0] if p["layer"] == 1 else ao[:, 1]
-        # sredina vidljivog dela: tačka okružena vidljivim temenima
-        w = np.clip(vis - 0.35, 0, 1) * (1 - 0.8 * edge) * (1 - 0.6 * ten)
-        if w.max() <= 0:
-            w = vis + 1e-3
-        cand = np.argsort(-w)[: max(30, len(w) // 3)]
-        t = cKDTree(V[cand])
-        dens = np.array([w[cand][j].sum() for j in t.query_ball_point(V[cand], 0.02)]) * w[cand]
-        pick, dd = [], np.full(len(cand), np.inf)
-        for _ in range(8):
-            s = dens * np.clip(dd / 0.05, 0, 1)
-            k = int(np.argmax(s))
-            if s[k] <= dens.max() * 0.03:
-                break
-            pick.append(cand[k])
-            dd = np.minimum(dd, np.linalg.norm(V[cand] - V[cand][k], axis=1))
-        p["anchors"] = [[round(float(x), 4) for x in (V[k][0], V[k][2], -V[k][1], N[k][0], N[k][2], -N[k][1])]
-                        for k in pick]
+        p["anchors"], lo, hi = [], np.full(3, np.inf), np.full(3, -np.inf)
+        for strana, pts in p.pop("pts").items():
+            V, N, ao, edge, ten = (np.concatenate([q[k] for q in pts]) for k in range(5))
+            lo, hi = np.minimum(lo, V.min(0)), np.maximum(hi, V.max(0))
+            vis = ao[:, 0] if p["layer"] == 1 else ao[:, 1]
+            # sredina vidljivog dela: tačka okružena vidljivim temenima
+            w = np.clip(vis - 0.35, 0, 1) * (1 - 0.8 * edge) * (1 - 0.6 * ten)
+            if w.max() <= 0:
+                w = vis + 1e-3
+            if p["id"] == "serratus":  # vrh koji viri iznad ključne kosti nije mesto za natpis
+                w = w * (V[:, 2] < 1.33)
+            cand = np.argsort(-w)[: max(30, len(w) // 3)]
+            t = cKDTree(V[cand])
+            dens = np.array([w[cand][j].sum() for j in t.query_ball_point(V[cand], 0.02)]) * w[cand]
+            dd = np.full(len(cand), np.inf)
+            for _ in range(8):
+                s = dens * np.clip(dd / 0.05, 0, 1)
+                k = int(np.argmax(s))
+                if s[k] <= dens.max() * 0.03:
+                    break
+                P, Q = V[cand[k]], N[cand[k]]
+                p["anchors"].append([round(float(x), 4) for x in (P[0], P[2], -P[1], Q[0], Q[2], -Q[1])] + [dict(L=1, D=-1, M=0)[strana]])
+                dd = np.minimum(dd, np.linalg.norm(V[cand] - P, axis=1))
         p["kindCode"] = KIND[p["kind"]]
-        lo, hi = V.min(0), V.max(0)
         p["box"] = [[round(float(x), 4) for x in (lo[0], lo[2], -hi[1])], [round(float(x), 4) for x in (hi[0], hi[2], -lo[1])]]
     (out / "model.bin").write_bytes(b"".join(blob))
     json.dump(dict(phaseMax=pmax, meshes=spec, parts=sorted(parts.values(), key=lambda p: p["gid"])),

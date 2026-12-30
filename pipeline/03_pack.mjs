@@ -18,6 +18,13 @@ const buffer = doc.getRoot().listBuffers()[0]
 const scene = doc.createScene('telo')
 const acc = (type, array, normalized = false) =>
   doc.createAccessor().setType(type).setArray(array).setNormalized(normalized).setBuffer(buffer)
+// leva i desna strana pokazuju na iste podatke za vlakna i trouglove
+const kes = new Map()
+const deljeno = (opseg, napravi) => {
+  const k = opseg.join()
+  if (!kes.has(k)) kes.set(k, napravi())
+  return kes.get(k)
+}
 
 for (const m of meta.meshes) {
   const prim = doc
@@ -25,14 +32,16 @@ for (const m of meta.meshes) {
     .setAttribute('POSITION', acc('VEC3', view(Float32Array, m.position)))
     .setAttribute('NORMAL', acc('VEC3', view(Float32Array, m.normal)))
     .setAttribute('COLOR_0', acc('VEC4', view(Uint8Array, m.color), true))
-    .setIndices(acc('SCALAR', view(Uint32Array, m.index)))
-  if (m.uv) prim.setAttribute('TEXCOORD_0', acc('VEC2', view(Float32Array, m.uv)))
+    .setIndices(deljeno(m.index, () => acc('SCALAR', view(Uint32Array, m.index))))
+  if (m.uv) prim.setAttribute('TEXCOORD_0', deljeno(m.uv, () => acc('VEC2', view(Float32Array, m.uv))))
   if (m.gid) {
     // broj dela kao 16-bitna koordinata: celi brojevi preživljavaju kompresiju bez gubitka
-    const g = view(Float32Array, m.gid)
-    const uv1 = new Uint16Array(g.length * 2)
-    for (let i = 0; i < g.length; i++) uv1[i * 2] = g[i] * 64
-    prim.setAttribute('TEXCOORD_1', acc('VEC2', uv1, true))
+    prim.setAttribute('TEXCOORD_1', deljeno(m.gid, () => {
+      const g = view(Float32Array, m.gid)
+      const uv1 = new Uint16Array(g.length * 2)
+      for (let i = 0; i < g.length; i++) uv1[i * 2] = g[i] * 64
+      return acc('VEC2', uv1, true)
+    }))
   }
   const node = doc.createNode(m.name).setMesh(doc.createMesh(m.name).addPrimitive(prim))
   node.setExtras({ layer: m.layer, side: m.side })

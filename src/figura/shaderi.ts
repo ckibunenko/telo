@@ -13,22 +13,23 @@ float fbm(vec3 p){ return vnoise(p)*.55 + vnoise(p*2.13+7.1)*.29 + vnoise(p*4.31
 export const VERT = /* glsl */ `
 in vec4 aBoja;      // tetiva, senka (sve), ivica, senka (svoj sloj)
 in vec2 aVlakno;    // faza popreko vlakana, položaj duž vlakna
-in float aDeo;      // broj dela tela
+in float aDeo;      // broj dela tela; desna strana + 256
 uniform sampler2D uStanje;
 uniform float uPuls;
 uniform float uFazaMax;
 out vec3 vPos; out vec3 vObj; out vec3 vN;
 out vec4 vBoja; out vec2 vVlakno;
-flat out int vDeo;
+flat out int vDeo; flat out int vStrana;
 void main(){
   int deo = int(aDeo + .5);
+  vStrana = deo >> 8; deo &= 255;
   vec4 st = texelFetch(uStanje, ivec2(deo, 0), 0);
   vec4 w = modelMatrix * vec4(position, 1.);
   vec3 n = normalize(mat3(transpose(inverse(modelMatrix))) * normal);
   // stezanje: trbuh aktivnog mišića zadeblja, krajevi (tetive) miruju
   float trbuh = (1. - aBoja.r) * (1. - aBoja.b) * sin(3.14159 * clamp(aVlakno.y, 0., 1.));
   w.xyz += n * trbuh * st.r * (.0022 + .0016 * uPuls);
-  vPos = w.xyz; vObj = vec3(abs(w.x), w.yz); vN = n;
+  vPos = w.xyz; vObj = w.xyz; vN = n;
   vBoja = aBoja; vVlakno = vec2(aVlakno.x * uFazaMax, aVlakno.y); vDeo = deo;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
@@ -37,14 +38,14 @@ export const FRAG_ID = /* glsl */ `
 precision highp float;
 uniform sampler2D uStanje;
 in vec3 vPos; in vec3 vN; in vec4 vBoja; in vec2 vVlakno; in vec3 vObj;
-flat in int vDeo;
+flat in int vDeo; flat in int vStrana;
 layout(location=0) out vec4 oId;
 void main(){
   vec4 st = texelFetch(uStanje, ivec2(vDeo, 0), 0);
   if (st.b < .5) discard;
   vec3 n = normalize(mat3(viewMatrix) * vN);
   // R: broj dela (0-255), G: dubina kao kosina, BA: normala
-  oId = vec4(float(vDeo) / 255., vPos.x * texelFetch(uStanje, ivec2(vDeo, 1), 0).a < 0. ? 1. : 0., n.xy * .5 + .5);
+  oId = vec4(float(vDeo) / 255., vStrana == 1 ? 1. : 0., n.xy * .5 + .5);
 }`
 
 export const FRAG = /* glsl */ `

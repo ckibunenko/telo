@@ -13,7 +13,7 @@ export function Izvori({ zatvori }: { zatvori: () => void }) {
         <h2>O podacima i modelu</h2>
         <p>Koliko koji mišić radi je stručna procena po obrascu pokreta, iz funkcionalne anatomije. Nije EMG merenje, i zavisi od izvođenja, hvata i težine.</p>
         <p>
-          Mišići i kosti: <a href="https://www.z-anatomy.com" target="_blank" rel="noreferrer">Z-Anatomy</a>, licenca <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.sr" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>, na osnovu BodyParts3D, © The Database Center for Life Science, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Oblik je izmenjen u herojsku građu, a površine su ponovo izrađene; izmenjeni model je pod istom licencom, CC BY-SA 4.0.
+          Mišići i kosti: <a href="https://www.z-anatomy.com" target="_blank" rel="noreferrer">Z-Anatomy</a>, licenca <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.sr" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>, na osnovu BodyParts3D, © The Database Center for Life Science, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Oblik je izmenjen u atletsku građu, telo je postavljeno u stav, a površine su ponovo izrađene; izmenjeni model je pod istom licencom, CC BY-SA 4.0.
         </p>
         <p>Glava: <a href="https://commons.wikimedia.org/wiki/File:Ubekendt,_Herakles_fra_statue_af_Herakles_Farnese_typen,_,_KAS701,_Statens_Museum_for_Kunst,_3D_model.stl" target="_blank" rel="noreferrer">sken odlivka Herkula Farnese</a> (KAS701), Statens Museum for Kunst, javno vlasništvo.</p>
         <p>
