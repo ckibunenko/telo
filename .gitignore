@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.rad/
+__pycache__/
+.DS_Store
+.vitest/
+izvor/Z-Anatomy.zip
+izvor/*.stl
+data/neslaganja.md

@@ -1,0 +1,107 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { atlasNatpisi, MISICI, nivo, pretrazi, pretraziMisice, PO_SLUGU, stavke, VEZBE, vezbeZaMisic } from './index'
+
+const v = (naziv: string) => VEZBE.find((x) => x.naziv === naziv)!
+const jak = (naziv: string) => stavke(v(naziv).m).filter((s) => s.nivo === 'glavni').flatMap((s) => s.ids)
+
+describe('spisak vežbi', () => {
+  it('sadrži svih 648 naziva iz izvora, bez ijednog dodatog', () => {
+    const izvor = readFileSync('data/vezbe-izvor.txt', 'utf8').split('\n').filter((r) => r.startsWith('- ')).flatMap((r) => r.slice(r.indexOf(': ') + 2).split(' · '))
+    expect(izvor).toHaveLength(648)
+    expect(VEZBE.map((x) => x.naziv).sort()).toEqual(izvor.slice().sort())
+  })
+  it('svaka vežba ima svoj link', () => expect(PO_SLUGU.size).toBe(648))
+  it('svaka vežba ima bar jedan glavni mišić i samo postojeće mišiće', () => {
+    for (const x of VEZBE) {
+      expect(Object.values(x.m).some((j) => nivo(j) === 'glavni'), x.naziv).toBe(true)
+      for (const id of Object.keys(x.m)) expect(MISICI.has(id), `${x.naziv}: ${id}`).toBe(true)
+    }
+  })
+  it('svi mišići iz vežbi postoje u 3D modelu', () => {
+    const delovi = new Set(JSON.parse(readFileSync('public/model/telo.json', 'utf8')).parts.map((p: { id: string }) => p.id))
+    for (const x of VEZBE) for (const id of Object.keys(x.m)) expect(delovi.has(id), id).toBe(true)
+  })
+})
+
+describe('anatomija pokreta', () => {
+  it.each([
+    ['Barbell Bench Press', 'pec_sternalni'], ['Barbell Incline Bench Press - Medium Grip', 'pec_klavikularni'],
+    ['Decline Dumbbell Bench Press', 'pec_abdominalni'], ['Pullups', 'latissimus'], ['Seated Cable Rows', 'rhomboid_major'],
+    ['Barbell Shrug', 'trapez_gornji'], ['Dumbbell Lateral Raise', 'deltoid_srednji'], ['Face Pull', 'deltoid_zadnji'],
+    ['Reverse Machine Flyes', 'deltoid_zadnji'], ['External Rotation with Cable', 'infraspinatus'], ['Cable Internal Rotation', 'subscapularis'],
+    ['Barbell Curl', 'biceps_duga'], ['Hammer Curls', 'brachialis'], ['Reverse Barbell Curl', 'brachioradialis'],
+    ['EZ-Bar Skullcrusher', 'triceps_duga'], ['Wrist Roller', 'extensor_digitorum'], ['Barbell Squat', 'vastus_lateralis'],
+    ['Leg Extension', 'rectus_femoris'], ['Seated Leg Curl', 'semitendinosus'], ['Romanian Deadlift', 'biceps_femoris_duga'],
+    ['Barbell Hip Thrust', 'gluteus_maximus'], ['Hip Abduction Machine', 'gluteus_medius'], ['Hip Adduction Machine', 'adductor_longus'],
+    ['Seated Calf Raise', 'soleus'], ['Standing Calf Raises', 'gastroknemius_unutrasnji'], ['Smith Machine Reverse Calf Raises', 'tibialis_anterior'],
+    ['Crunches', 'rectus_abdominis'], ['Russian Twist', 'kosi_spoljasnji'], ['Barbell Incline Shoulder Raise', 'serratus'],
+  ])('%s: glavni je %s', (naziv, id) => expect(jak(naziv)).toContain(id))
+  it('pregib u sedu ne pokazuje kvadriceps, potisak ne pokazuje leđa kao glavne', () => {
+    expect(v('Barbell Curl').m.vastus_lateralis).toBeUndefined()
+    expect(jak('Barbell Bench Press')).not.toContain('latissimus')
+  })
+})
+
+describe('položaj delova u 3D modelu', () => {
+  const delovi: { id: string; anchors: number[][] }[] = JSON.parse(readFileSync('public/model/telo.json', 'utf8')).parts
+  const sred = (id: string, osa: 0 | 1 | 2) => {
+    const a = delovi.filter((d) => d.id === id).flatMap((d) => d.anchors)
+    return a.reduce((s, x) => s + x[osa], 0) / a.length
+  }
+  // osa 0 = od sredine ka spolja, 1 = naviše, 2 = napred
+  it.each([
+    ['trapez_gornji', 'trapez_srednji', 1], ['trapez_srednji', 'trapez_donji', 1],
+    ['pec_klavikularni', 'pec_sternalni', 1], ['pec_sternalni', 'pec_abdominalni', 1],
+    ['deltoid_prednji', 'deltoid_srednji', 2], ['deltoid_srednji', 'deltoid_zadnji', 2],
+    ['biceps_duga', 'biceps_kratka', 0], ['triceps_spoljasnja', 'triceps_duga', 0],
+    ['vastus_lateralis', 'vastus_medialis', 0], ['biceps_femoris_duga', 'semitendinosus', 0],
+    ['gastroknemius_spoljasnji', 'gastroknemius_unutrasnji', 0], ['gluteus_medius', 'gluteus_maximus', 1],
+    ['biceps_duga', 'triceps_duga', 2], ['rectus_femoris', 'biceps_femoris_duga', 2], ['tibialis_anterior', 'soleus', 2],
+    ['rhomboid_minor', 'rhomboid_major', 1], ['infraspinatus', 'teres_major', 1], ['flexor_carpi_radialis', 'flexor_carpi_ulnaris', 0],
+  ] as const)('%s je ispred/iznad/spolja u odnosu na %s (osa %i)', (a, b, osa) => expect(sred(a, osa)).toBeGreaterThan(sred(b, osa)))
+})
+
+describe('pretraga', () => {
+  it('ne mari za kvačice i spaja reči iz naziva, grupe i opreme', () => {
+    expect(pretrazi('sipka grudi')).toEqual(pretrazi('ŠIPKA Grudi'))
+    expect(pretrazi('sipka grudi').length).toBeGreaterThan(3)
+    expect(pretrazi('bench press').some((x) => x.naziv === 'Barbell Bench Press')).toBe(true)
+    expect(pretrazi('nepostojece')).toHaveLength(0)
+    expect(pretrazi('bučice kosa klupa').map((x) => x.naziv)).toContain('Incline Dumbbell Press')
+  })
+  it('filteri se sabiraju', () => {
+    expect(pretrazi('', 'Chest')).toHaveLength(74)
+    expect(pretrazi('', 'Chest', 'Cable').every((x) => x.oprema === 'Cable' && x.grupa === 'Chest')).toBe(true)
+  })
+  it('nalazi mišić po srpskom i latinskom nazivu', () => {
+    expect(pretraziMisice('siroki ledj').map((m) => m.id)).toEqual(['latissimus'])
+    expect(pretraziMisice('soleus').map((m) => m.id)).toContain('soleus')
+  })
+})
+
+describe('spajanje glava mišića', () => {
+  it('sve glave koje rade slično daju jedan natpis', () => {
+    const s = stavke({ triceps_duga: 0.9, triceps_spoljasnja: 1, triceps_unutrasnja: 0.95 })
+    expect(s).toHaveLength(1)
+    expect(s[0].dodatak).toBeUndefined()
+  })
+  it('različit rad razdvaja glave i imenuje ih', () => {
+    const s = stavke({ deltoid_prednji: 1, deltoid_srednji: 0.4 })
+    expect(s.map((x) => x.dodatak)).toEqual(['prednji deo', 'srednji deo'])
+  })
+  it('srodni mišići se u vežbi čitaju kao celina, a usamljen član nosi svoje ime', () => {
+    const s = stavke({ vastus_lateralis: 1, vastus_medialis: 1, vastus_intermedius: 1, rectus_femoris: 0.5 })
+    expect(s.map((x) => x.naslov)).toEqual(['Četvoroglavi mišić buta', 'Pravi butni mišić'])
+    expect(stavke({ rectus_femoris: 1, vastus_lateralis: 1, vastus_medialis: 1, vastus_intermedius: 1 })[0].dodatak).toBeUndefined()
+  })
+  it('spajanje nikad ne gubi mišić', () => {
+    for (const x of VEZBE) expect(stavke(x.m).flatMap((s) => s.ids).sort()).toEqual(Object.keys(x.m).sort())
+  })
+  it('atlas ima natpise na svakom sloju mišića', () => {
+    for (const s of [1, 2, 3]) expect(atlasNatpisi(s).length).toBeGreaterThan(7)
+  })
+  it('mišić zna svoje vežbe', () => {
+    expect(vezbeZaMisic('soleus').glavni.map((x) => x.naziv)).toContain('Seated Calf Raise')
+  })
+})

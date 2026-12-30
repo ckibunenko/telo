@@ -1,0 +1,42 @@
+# izvor (regex) | id | srpski naziv | latinski naziv | vrsta (kost, hrskavica, veza) | sloj (1 vidi se i na površini, 4 samo uz skelet)
+^(Parietal|Frontal|Occipital|Sphenoid|Ethmoid|Temporal|Inferior nasal concha|Lacrimal|Nasal|Palatine|Zygomatic) bone|lobanja|Lobanja|Cranium|kost|1
+^(Vomer|Maxilla)|lobanja|Lobanja|Cranium|kost|1
+^Mandible$|donja_vilica|Donja vilica|Mandibula|kost|1
+incisor|canine|premolar|molar tooth|zubi|Zubi|Dentes|kost|1
+^Hyoid bone|podjezicna_kost|Podjezična kost|Os hyoideum|kost|1
+^(Nasal septal|Thyroid|Cricoid|Major alar|Lateral process of nasal|Arytenoid|Corniculate)|hrskavice_grkljana|Hrskavice nosa i grkljana|Cartilagines nasi et laryngis|hrskavica|1
+^(Atlas|Axis|Vertebra C)|vratni_prsljenovi|Vratni pršljenovi|Vertebrae cervicales|kost|1
+^Vertebra T|grudni_prsljenovi|Grudni pršljenovi|Vertebrae thoracicae|kost|1
+^Vertebra L|slabinski_prsljenovi|Slabinski pršljenovi|Vertebrae lumbales|kost|1
+^Sacrum$|krsna_kost|Krsna kost|Os sacrum|kost|1
+^Coccyx$|trticna_kost|Trtična kost|Os coccygis|kost|1
+^(Manubrium of|Xiphoid|Body of) |grudna_kost|Grudna kost|Sternum|kost|1
+rib\.l$|rebra|Rebra|Costae|kost|1
+^Costal cartilage|rebarne_hrskavice|Rebarne hrskavice|Cartilagines costales|hrskavica|1
+^Clavicle|kljucna_kost|Ključna kost|Clavicula|kost|1
+^Scapula|lopatica|Lopatica|Scapula|kost|1
+^Humerus|ramena_kost|Ramena kost|Humerus|kost|1
+^Radius|zbica|Žbica|Radius|kost|1
+^Ulna\.|lakatna_kost|Lakatna kost|Ulna|kost|1
+^(Capitate|Hamate|Lunate|Pisiform|Scaphoid|Trapezium|Trapezoid|Triquetrum) bone|kosti_dorucja|Kosti doručja|Ossa carpi|kost|1
+metacarpal bone|kosti_doslanice|Kosti došlanice|Ossa metacarpi|kost|1
+phalanx of .* of hand|clanci_prstiju_sake|Članci prstiju šake|Phalanges manus|kost|1
+^Hip bone|karlicna_kost|Karlična kost|Os coxae|kost|1
+^Femur|butna_kost|Butna kost|Femur|kost|1
+^Patella|casica|Čašica|Patella|kost|1
+^Tibia|golenjaca|Golenjača|Tibia|kost|1
+^Fibula|lisnjaca|Lišnjača|Fibula|kost|1
+^(Talus|Calcaneus|Navicular|Cuboid|Intermediate cuneiform|Lateral cuneiform|Medial cuneiform)|kosti_nozja|Kosti nožja|Ossa tarsi|kost|1
+metatarsal bone|kosti_donozja|Kosti donožja|Ossa metatarsi|kost|1
+phalanx of .* of foot|clanci_prstiju_stopala|Članci prstiju stopala|Phalanges pedis|kost|1
+^Sesamoid bones of foot|clanci_prstiju_stopala|Članci prstiju stopala|Phalanges pedis|kost|1
+^Intervertebral disc|medjuprsljenski_diskovi|Međupršljenski diskovi|Disci intervertebrales|hrskavica|1
+^(Sacrococcygeal symphysis|Pubic symphysis|Interpubic disc)|preponska_simfiza|Preponska simfiza|Symphysis pubica|hrskavica|1
+^(Medial|Lateral) meniscus|meniskus|Meniskus|Meniscus|hrskavica|1
+cruciate ligament|ukrstene_veze|Ukrštene veze kolena|Ligg. cruciata genus|veza|1
+^Interosseous membrane of (forearm|leg)|medjukostana_opna|Međukoštana opna|Membrana interossea|veza|1
+^(Sacrotuberous|Sacrospinous|Iliolumbar) ligament|karlicne_veze|Karlične veze|Ligg. pelvis|veza|1
+^(Transverse part of iliofemoral|Descending part of iliofemoral|Pubofemoral|Ischiofemoral) ligament|veze_kuka|Veze zgloba kuka|Ligg. coxae|veza|1
+^(Coraco-acromial|Trapezoid|Conoid|Acromioclavicular) ligament|veze_ramena|Veze ramena|Ligg. cinguli pectoralis|veza|1
+^Nuchal ligament|potiljacna_veza|Potiljačna veza|Lig. nuchae|veza|1
+^Long plantar ligament|tabanska_veza|Duga tabanska veza|Lig. plantare longum|veza|1
