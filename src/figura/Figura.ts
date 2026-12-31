@@ -3,12 +3,17 @@
  *
  *   const f = new Figura(canvas); await f.ucitaj('/model/telo.glb', '/model/delovi.json')
  *   f.postaviAktivnost({ pec_sternalni: 1, triceps_duga: 0.6 })
+ *   f.izvodi(izvedba('Dumbbell Curl')); f.pusti(true)
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { FRAG, FRAG_ID, FRAG_SLIKA, VERT, VERT_KVAD } from './shaderi'
+import type { Izvedba } from '../vezbe/gradja'
+import { BROJ, Oprema, VRSTA, type Materijal } from '../vezbe/oprema'
+import { Kostur, type KosturPodaci, type Reseno, type V3 } from './Kostur'
+import { MIRAN_DAH, Tok } from './Tok'
+import { FRAG, FRAG_ID, FRAG_SLIKA, KUGLE, VERT, VERT_KVAD } from './shaderi'
 
 export interface Deo {
   gid: number
@@ -33,18 +38,28 @@ export interface Sidro {
   deo: Deo
   p: [number, number, number]
   n: [number, number, number]
+  /** četiri kosti i njihove težine, da tačka prati telo u pokretu */
+  k: number[]
+  w: number[]
 }
 export interface Margine {
   levo: number
   desno: number
   gore: number
   dole: number
+  /** mesto za natpise sa svake strane kad model izvodi vežbu */
+  natpisi: number
 }
 
 const N = 256
 /** kosti koje na površini vire samo uz ivice: bleđe, da ne odvlače pažnju od mišića */
 const BLEDE = new Set(['karlicna_kost', 'lopatica', 'rebra', 'krsna_kost', 'grudni_prsljenovi', 'slabinski_prsljenovi', 'butna_kost'])
+/** vajana šaka: vidi se samo u vežbama i nije mišić koji se bira */
+export const SAKA = 'saka_mermer'
+/** površinski mišići bez pokrova: kad se zgrče, vidno se zaoble; ostali bi probili fasciju ili tetivu preko sebe */
+const ZAOBLI_SE = /^(biceps_(duga|kratka)|triceps_|deltoid_|pec_(klavikularni|sternalni|abdominalni)|gastroknemius_|rectus_femoris|brachioradialis)/
 const LOBANJA = new Set(['lobanja', 'donja_vilica', 'zubi', 'hrskavice_grkljana', 'digastricus', 'mylohyoideus', 'geniohyoideus', 'stylohyoideus', 'podjezicna_kost'])
+const SREDINA = new THREE.Vector3(0, 0.825, 0)
 const UGAO: Record<Pogled, number> = { spreda: 0, desno: -90, otpozadi: 180, levo: 90 }
 
 export class Figura {
@@ -56,6 +71,8 @@ export class Figura {
   naKlik?: (d: Deo | null) => void
   /** korisnik je sam počeo da okreće telo */
   naOkretanje?: () => void
+  /** mesto u pokretu, 0-1, dok model izvodi vežbu */
+  naFazu?: (t: number) => void
   pulsira = true
 
   private r: THREE.WebGLRenderer
@@ -68,6 +85,8 @@ export class Figura {
   private mat: THREE.ShaderMaterial
   private matId: THREE.ShaderMaterial
   private matSlika: THREE.ShaderMaterial
+  private matOprema: THREE.ShaderMaterial
+  private matOpremaId: THREE.ShaderMaterial
   private kvad: THREE.Mesh
   private kvadScena = new THREE.Scene()
   private kvadKam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -90,10 +109,18 @@ export class Figura {
   private h = 1
   private pratilac: ResizeObserver
   private dpr: number
-  private margine: Margine = { levo: 0, desno: 0, gore: 0, dole: 0 }
+  private margine: Margine = { levo: 0, desno: 0, gore: 0, dole: 0, natpisi: 0 }
   private pulsDo = 0
   private sporo = 0
   private pogled: Pogled | null = 'spreda'
+  kostur!: Kostur
+  private texKosti!: THREE.DataTexture
+  private uKosti = { uKosti: { value: null as THREE.Texture | null }, uPokret: { value: 0 }, uKostiju: { value: new THREE.Vector3() } }
+
+  /** kosti šake u spisku (palac od-do, prsti i šaka od-do); -1 = kosti i tetive šake odvojeno */
+  private uSaka = { value: new THREE.Vector4(-1, 0, 0, 0) }
+  private uRucje = { value: new THREE.Vector4() }
+  private kostiSake = new THREE.Vector4()
 
   constructor(private platno: HTMLCanvasElement, opcije: { dpr?: number } = {}) {
     // tanki potezi vlakana traže bar 1,5 tačaka po pikselu i na običnim ekranima
@@ -108,6 +135,12 @@ export class Figura {
       uStanje: { value: this.texStanje },
       uPuls: { value: 0 },
       uFazaMax: { value: 1 },
+      uMiruje: { value: -1 },
+      uDah: { value: 0 },
+      uStegnuto: { value: 0 },
+      ...this.uKosti,
+      uSaka: this.uSaka,
+      uRucje: this.uRucje,
     }
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -119,6 +152,8 @@ export class Figura {
         uOgoljeno: { value: 0 },
         uSvetlo: { value: new THREE.Vector3(-0.42, 0.62, 0.68).normalize() },
         uMermerSve: { value: 0 },
+        uKugle: { value: Array.from({ length: KUGLE }, () => new THREE.Vector4(0, -9, 0, 0.01)) },
+        uImaKugle: { value: 0 },
       },
     })
     this.matId = new THREE.ShaderMaterial({
@@ -128,6 +163,15 @@ export class Figura {
       side: THREE.DoubleSide,
       uniforms: zajednicko,
     })
+    // oprema: isti crtež, bez savijanja po kostima
+    const miruje = { ...this.uKosti, uPokret: { value: 0 } }
+    this.matOprema = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...this.mat.uniforms, ...miruje, uOgoljeno: { value: 0 }, uImaKugle: { value: 1 } } })
+    this.matOpremaId = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG_ID, side: THREE.DoubleSide, uniforms: { ...zajednicko, ...miruje } })
+    for (const [m, i] of Object.entries(BROJ)) {
+      this.stanje[(N + i) * 4] = VRSTA[m as Materijal]
+      this.stanje[i * 4 + 2] = this.cilj[i * 4 + 2] = 1
+      this.stanje[i * 4 + 3] = this.cilj[i * 4 + 3] = 0.6
+    }
     this.matSlika = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: VERT_KVAD,
@@ -143,6 +187,7 @@ export class Figura {
         uBlizu: { value: 0.1 },
         uDaleko: { value: 30 },
         uDebljina: { value: 1 },
+        uRucje: this.uRucje,
         uPapir: { value: new THREE.Color().setRGB(0.905, 0.895, 0.872) },
       },
     })
@@ -156,7 +201,11 @@ export class Figura {
     this.kontrole.maxDistance = 9
     this.kontrole.minPolarAngle = 0.25
     this.kontrole.maxPolarAngle = Math.PI - 0.55
+    // približava se mestu pod mišem ili prstima, ne sredini tela
+    this.kontrole.zoomToCursor = true
+    this.klizanje()
     this.kontrole.addEventListener('change', () => {
+      this.kameraIde = true
       this.prljavo = true
       this.miran = 0
       this.maliSvez = false
@@ -164,6 +213,7 @@ export class Figura {
     this.kontrole.addEventListener('start', () => {
       this.kameraCilj = null
       this.pogled = null
+      this.ugaoVezbe = null
       this.naOkretanje?.()
     })
     platno.addEventListener('webglcontextlost', (e) => e.preventDefault())
@@ -184,14 +234,22 @@ export class Figura {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     const [gltf, meta] = await Promise.all([
       loader.loadAsync(urlModel, (e) => napredak?.(e.total ? e.loaded / e.total : 0)),
-      fetch(urlDelovi).then((o) => o.json() as Promise<{ phaseMax: number; parts: Deo[] }>),
+      fetch(urlDelovi).then((o) => o.json() as Promise<{ phaseMax: number; kostur: KosturPodaci; parts: Deo[] }>),
     ])
     this.mat.uniforms.uFazaMax.value = meta.phaseMax
+    this.kostur = new Kostur(meta.kostur)
+    this.texKosti = new THREE.DataTexture(this.kostur.tekseli, this.kostur.broj * 2, 2, THREE.RGBAFormat, THREE.FloatType)
+    this.texKosti.needsUpdate = true
+    this.uKosti.uKosti.value = this.texKosti
+    this.uKosti.uKostiju.value.set(meta.kostur.sredina, meta.kostur.kosti.length - meta.kostur.sredina, 0)
+    const kost = (ime: string) => meta.kostur.kosti.indexOf(ime)
+    this.kostiSake.set(kost('palac0'), kost('palac2'), kost('prst10'), kost('saka'))
+    this.uRucje.value.set(kost('lakatna'), kost('zbica'), meta.kostur.zglobovi.saka[1] + 0.034, meta.parts.find((d) => d.id === SAKA)?.gid ?? -1)
     for (const d of meta.parts) {
       this.delovi.push(d)
       if (!this.poId.has(d.id)) this.poId.set(d.id, [])
       this.poId.get(d.id)!.push(d)
-      this.stanje[(N + d.gid) * 4] = d.kindCode
+      this.stanje[(N + d.gid) * 4] = d.kindCode + (ZAOBLI_SE.test(d.id) ? 0.25 : 0)
       this.stanje[(N + d.gid) * 4 + 1] = 0.5
       this.stanje[(N + d.gid) * 4 + 2] = BLEDE.has(d.id) ? 0.8 : 0
       this.stanje[(N + d.gid) * 4 + 3] = d.sides.includes('L') ? 1 : 0 // razdvaja levu i desnu konturu
@@ -244,6 +302,8 @@ export class Figura {
     const u1 = g.attributes.uv1
     if (u1) for (let i = 0; i < n; i++) deo[i] = Math.round((u1.getX(i) * 65535) / 64) + (desno ? N : 0)
     o.setAttribute('aDeo', new THREE.BufferAttribute(deo, 1))
+    o.setAttribute('aKosti', g.attributes._kosti)
+    o.setAttribute('aTezine', g.attributes._tezine)
     return o
   }
 
@@ -275,6 +335,8 @@ export class Figura {
 
   private izracunajCilj() {
     const ima = Object.keys(this.aktivnost).length > 0
+    // u vežbi je šaka jedna vajana celina; odvojene kosti i tetive se vide kad se skine sloj
+    const pune = !!this.vezba && this.sloj === 1
     for (const d of this.delovi) {
       const i = d.gid * 4
       const a = this.aktivnost[d.id] ?? 0
@@ -289,15 +351,232 @@ export class Figura {
         ? this.sloj > 1 && (kost || Math.max(2, d.layer) >= this.sloj) ? 1 : 0
         : kost || d.layer >= this.sloj ? 1 : 0
       this.cilj[i + 3] = ima ? (misic && a > 0 ? Math.max(0, 0.62 - a) * 0.95 : kost && this.sloj > 1 ? 0.15 : d.kindCode === 2 ? 0.75 : 1) : 0
-      if (d.kindCode === 6) {
-        this.cilj[i + 2] = d.region === 'postolje' || this.sloj === 1 ? 1 : 0
+      if (d.id === SAKA) {
+        this.cilj[i + 2] = pune ? 1 : 0
+        this.cilj[i + 3] = 1
+      } else if (d.kindCode === 6) {
+        this.cilj[i + 2] = d.region === 'postolje' ? (this.vezba ? 0 : 1) : this.sloj === 1 ? 1 : 0
         this.cilj[i + 3] = 1
       }
+      if (pune && d.id === 'vezica_rucja') this.cilj[i + 2] = 0
       this.stanje[(N + d.gid) * 4 + 1] = ima ? a : 0.5
     }
+    if (pune) this.uSaka.value.copy(this.kostiSake)
+    else this.uSaka.value.set(-1, 0, 0, 0)
     this.miran = 0
     this.maliSvez = false
     this.prljavo = true
+  }
+
+  // ------------------------------------------------------------------ izvođenje vežbe
+
+  private vezba: { izvedba: Izvedba; tok: Tok; oprema: Oprema; tacke: THREE.Vector3[]; ivicePoda: THREE.Vector3[]; greske: string[]; dom?: { meta: THREE.Vector3; d: number; visina: number; sirina: number } } | null = null
+
+  /** pripremi vežbu: reši položaje, napravi opremu i postolje; null = osnovni stav iz atlasa. Vraća da li se stav promenio. */
+  izvodi(izvedba: Izvedba | null): boolean {
+    if ((this.vezba?.izvedba ?? null) === izvedba) return false
+    this.ide = false
+    this.zivo = 0
+    this.vreme = 0
+    this.pogled = null
+    this.ugaoVezbe = null
+    if (this.vezba) this.scena.remove(this.vezba.oprema.grupa)
+    this.vezba = null
+    this.uKosti.uPokret.value = izvedba ? 1 : 0
+    this.mat.uniforms.uMiruje.value = izvedba?.jedna ? 1 : -1
+    if (izvedba) {
+      const tok = new Tok(this.kostur, izvedba)
+      const greske = [...tok.greske]
+      let oprema = new Oprema(izvedba.o, this.matOprema)
+      const tacke: THREE.Vector3[] = []
+      const pod = new THREE.Box3()
+      const uPod = (v: THREE.Vector3, r: number) => pod.expandByPoint(v.clone().addScalar(r)).expandByPoint(v.clone().addScalar(-r))
+      for (const t of [0, 0.5, 1]) {
+        this.kostur.primeni(tok.poza(t), !!izvedba.put)
+        greske.push(...this.kostur.greske.map((g) => `> ${g}`))
+        oprema.osvezi(this.kostur, t)
+        const telo = new THREE.Box3()
+        for (const [v, r] of this.kugle()) {
+          for (const d of [-r, r]) for (const o of ['x', 'y', 'z'] as const) tacke.push(v.clone().setComponent('xyz'.indexOf(o), v[o] + d))
+          telo.expandByPoint(v)
+          if (v.y < 0.35) uPod(v, 0.12)
+        }
+        // oprema ulazi u kadar samo dok je blizu tela: duga šipka sme da izađe iz slike
+        const g = oprema.granice().intersect(telo.expandByVector(new THREE.Vector3(0.42, 0.3, 0.3)))
+        if (!g.isEmpty()) tacke.push(g.min, g.max, new THREE.Vector3(g.min.x, g.max.y, g.min.z), new THREE.Vector3(g.max.x, g.min.y, g.max.z))
+      }
+      pod.union(oprema.granice(true))
+      if (pod.isEmpty()) pod.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(0.8, 0.1, 0.8))
+      const c = pod.getCenter(new THREE.Vector3())
+      const m = pod.getSize(new THREE.Vector3())
+      const ploca = (dx: number, y: number, h: number) => ({ t: 'kutija', na: { p: [c.x, y, c.z] as V3 }, m: [Math.max(0.7, m.x) + dx, h, Math.max(0.7, m.z) + dx] as V3, mat: 'kamen', obla: 0.012 }) as const
+      oprema = new Oprema([...izvedba.o, ploca(0.1, -0.024, 0.048), ploca(0.18, -0.062, 0.03)], this.matOprema)
+      this.scena.add(oprema.grupa)
+      const ivicePoda = [-1, 1].flatMap((i) => [-1, 1].map((j) => new THREE.Vector3(c.x + (i * (Math.max(0.7, m.x) + 0.18)) / 2, -0.077, c.z + (j * (Math.max(0.7, m.z) + 0.18)) / 2)))
+      this.vezba = { izvedba, tok, oprema, tacke, ivicePoda, greske: [...new Set(greske)] }
+      this.faza(0)
+    }
+    this.izracunajCilj()
+    return true
+  }
+  get greskeVezbe() {
+    return this.vezba?.greske ?? []
+  }
+
+  private ide = false
+  /** 0 = telo stoji u zadatom položaju, 1 = vežba: diše, njiše se, menja put prema naporu */
+  private zivo = 0
+  private vreme = 0
+  /** ugao iz koga se vežba gleda dok korisnik sam ne okrene telo */
+  private ugaoVezbe: number | null = null
+
+  /** pokreni ili zaustavi ponavljanja; nastavlja od položaja u kome je telo */
+  pusti(ide: boolean) {
+    this.ide = ide && !!this.vezba
+  }
+
+  /** zaustavi se na mestu t (0 = početni, 1 = krajnji položaj) */
+  stani(t: number) {
+    if (!this.vezba) return
+    this.ide = false
+    this.zivo = 0
+    this.vezba.tok.ritam.naMesto(t)
+    this.faza(t)
+    this.naFazu?.(t)
+  }
+
+  private otkucaj(dt: number) {
+    const { tok } = this.vezba!
+    const m = tok.ritam.korak(dt)
+    this.vreme += dt
+    this.zivo = Math.min(1, this.zivo + dt / 0.8)
+    const z = this.zivo * this.zivo * (3 - 2 * this.zivo)
+    this.postavi(tok.poza(m.t, m, z, this.vreme), m.t, (m.dah - MIRAN_DAH) * z)
+    this.naFazu?.(m.t)
+  }
+
+  /** položaj u vežbi: 0 = početni, 1 = krajnji */
+  faza(t: number) {
+    if (this.vezba) this.postavi(this.vezba.tok.poza(t), t, 0)
+  }
+
+  private naMestu: [Reseno, number, number] | null = null
+  private postavi(poza: Reseno, t: number, dah: number) {
+    const { izvedba, oprema, tok } = this.vezba!
+    this.naMestu = [poza, t, dah]
+    this.kostur.primeni(poza, !!izvedba.put)
+    this.texKosti.needsUpdate = true
+    this.mat.uniforms.uDah.value = dah
+    this.mat.uniforms.uStegnuto.value = tok.stegnuto(t)
+    oprema.osvezi(this.kostur, t)
+    const kugle = this.kugle()
+    this.trup = kugle.slice(0, 4)
+    kugle.forEach(([v, r], k) => (this.matOprema.uniforms.uKugle.value as THREE.Vector4[])[k].set(v.x, v.y, v.z, r))
+    this.pomereno = true
+    this.prljavo = true
+  }
+
+  /** telo kao dvadesetak kugli: za kadar, postolje i senku na opremi */
+  private kugle(): [THREE.Vector3, number][] {
+    const k = this.kostur
+    const l: [THREE.Vector3, number][] = [
+      [k.naKosti('karlica', 'L', [0, 0.9, -0.02]), 0.14], [k.naKosti('L2', 'L', [0, 1.1, 0.01]), 0.12],
+      [k.naKosti('grudi', 'L', [0, 1.3, 0]), 0.15], [k.naKosti('glava', 'L', [0, 1.64, 0]), 0.105],
+    ]
+    for (const s of ['L', 'D'] as const)
+      l.push(
+        [k.naKosti('butina', s, [0.09, 0.7, 0]), 0.085], [k.naKosti('cevanica', s, [0.087, 0.47, -0.02]), 0.06], [k.naKosti('cevanica', s, [0.087, 0.27, -0.05]), 0.055],
+        [k.naKosti('stopalo', s, [0.086, 0.05, -0.05]), 0.045], [k.naKosti('stopalo', s, [0.098, 0.03, 0.08]), 0.045],
+        [k.naKosti('pojas', s, [0.19, 1.4, -0.03]), 0.07], [k.naKosti('nadlaktica', s, [0.215, 1.27, -0.03]), 0.055], [k.naKosti('lakatna', s, [0.245, 1.13, -0.03]), 0.045],
+        [k.naKosti('lakatna', s, [0.265, 1.0, -0.01]), 0.04], [k.hvat[s].clone(), 0.05],
+      )
+    return l
+  }
+
+  /** kamera koja vidi ceo pokret iz datog ugla, u okviru širine i visine w×h */
+  private kadarVezbe(ugao: number, w: number, h: number, visina = 9) {
+    const a = THREE.MathUtils.degToRad(ugao)
+    const e = THREE.MathUtils.degToRad(visina)
+    const nazad = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
+    const desno = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a))
+    const gore = nazad.clone().cross(desno)
+    const t = Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2))
+    const [tx, ty] = [(t * w) / h, t]
+    // najmanja daljina za koju postoji pomeraj koji sve tačke drži u kadru
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
+    const T = this.vezba!.tacke.map((v) => [v.dot(desno), v.dot(gore), v.dot(nazad)])
+    for (const [x, y, z] of T) {
+      x1 = Math.max(x1, x + z * tx)
+      x0 = Math.min(x0, x - z * tx)
+      y1 = Math.max(y1, y + z * ty)
+      y0 = Math.min(y0, y - z * ty)
+    }
+    // postolje sme da izađe sa strane, ali ne i dole
+    for (const v of this.vezba!.ivicePoda) y0 = Math.min(y0, v.dot(gore) - v.dot(nazad) * ty)
+    const d = Math.max((x1 - x0) / (2 * tx), (y1 - y0) / (2 * ty), 2.2)
+    const meta = desno.clone().multiplyScalar((x0 + x1) / 2).addScaledVector(gore, (y0 + y1) / 2)
+    // meta u dubini figure, da okretanje mišem ide oko tela
+    const dub = T.reduce((s, q) => s + q[2], 0) / T.length
+    meta.addScaledVector(nazad, dub)
+    return { poz: meta.clone().addScaledVector(nazad, d - dub), meta }
+  }
+
+  /** ceo pokret u kadru; bez ugla: strana sa koje se vežba najbolje vidi */
+  vezbaUKadar(odmah = false, ugao?: number) {
+    if (!this.vezba) return
+    const s = this.slobodno
+    this.pogled = null
+    this.ugaoVezbe = ugao ?? this.vezba.izvedba.ugao
+    const { poz, meta } = this.kadarVezbe(this.ugaoVezbe, Math.max(120, s.r - s.l - 2 * this.margine.natpisi), s.b - s.t)
+    // tan se odnosi na celu visinu platna, a slobodan je samo deo
+    poz.sub(meta).multiplyScalar(this.h / (s.b - s.t)).add(meta)
+    const d = poz.distanceTo(meta)
+    this.vezba.dom = {
+      meta: meta.clone(),
+      d,
+      visina: d * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2)) * ((s.b - s.t) / this.h),
+      sirina: Math.max(...this.vezba.tacke.map((t) => Math.hypot(t.x - meta.x, t.z - meta.z))),
+    }
+    this.leti(poz, meta, odmah)
+  }
+
+  /** slika položaja istim crtačem, mimo ekrana; položaj na ekranu ostaje isti */
+  slicica(faza: number, w: number, h: number, ugao?: number): ImageData {
+    const pre = this.naMestu
+    const kam = new THREE.PerspectiveCamera(this.kamera.fov, w / h, 0.1, 30)
+    const { poz, meta } = this.kadarVezbe(ugao ?? this.vezba!.izvedba.ugao, w, h)
+    kam.position.copy(poz)
+    kam.lookAt(meta)
+    this.faza(faza)
+    const boja = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType })
+    const id = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) })
+    const slika = new THREE.WebGLRenderTarget(w, h)
+    const cuvaj = this.stanje.slice(0, N * 4)
+    this.stanje.set(this.cilj)
+    this.texStanje.needsUpdate = true
+    const og = this.mat.uniforms.uOgoljeno.value
+    this.mat.uniforms.uOgoljeno.value = this.sloj > 1 ? 1 : 0
+    const px = this.matSlika.uniforms.uPx.value.clone()
+    const deb = this.matSlika.uniforms.uDebljina.value
+    this.matSlika.uniforms.uPx.value.set(1 / w, 1 / h)
+    this.matSlika.uniforms.uDebljina.value = 0.8
+    this.crtaj(kam, boja, id, slika)
+    const p = new Uint8Array(w * h * 4)
+    this.r.readRenderTargetPixels(slika, 0, 0, w, h, p)
+    this.r.setRenderTarget(null)
+    this.matSlika.uniforms.uPx.value.copy(px)
+    this.matSlika.uniforms.uDebljina.value = deb
+    this.mat.uniforms.uOgoljeno.value = og
+    this.stanje.set(cuvaj)
+    this.texStanje.needsUpdate = true
+    for (const t of [boja, id, slika]) {
+      t.depthTexture?.dispose()
+      t.dispose()
+    }
+    const o = new ImageData(w, h)
+    for (let y = 0; y < h; y++) o.data.set(p.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4)
+    if (pre) this.postavi(...pre)
+    return o
   }
 
   // ------------------------------------------------------------------ kamera
@@ -306,7 +585,8 @@ export class Figura {
   postaviMargine(m: Margine) {
     this.margine = m
     this.velicina()
-    if (this.pogled) this.uKadar(this.pogled, true)
+    if (this.ugaoVezbe !== null) this.vezbaUKadar(true, this.ugaoVezbe)
+    else if (this.pogled) this.uKadar(this.pogled, true)
   }
 
   get slobodno() {
@@ -315,10 +595,69 @@ export class Figura {
   }
 
   uKadar(p: Pogled, odmah = false) {
+    if (this.vezba) return this.vezbaUKadar(odmah, UGAO[p])
     this.pogled = p
     const ugao = THREE.MathUtils.degToRad(UGAO[p])
     const d = this.udaljenost()
-    this.leti(new THREE.Vector3(Math.sin(ugao) * d, 0.98, Math.cos(ugao) * d), new THREE.Vector3(0, 0.825, 0), odmah)
+    this.leti(new THREE.Vector3(Math.sin(ugao) * d, 0.98, Math.cos(ugao) * d), SREDINA.clone(), odmah)
+  }
+
+  /**
+   * Izbliza prevlačenje gore-dole vodi pogled po telu, umesto da ga naginje; levo-desno i dalje okreće.
+   * Isto važi za miša i za jedan prst, zato je na mestu gde kontrole od oba prave nagib.
+   */
+  private klizanje() {
+    const k = this.kontrole as unknown as { _rotateUp(ugao: number): void; _panOffset: THREE.Vector3 }
+    const nagni = k._rotateUp.bind(k)
+    k._rotateUp = (ugao) => {
+      const o = this.kamera.position.clone().sub(this.kontrole.target)
+      const d = o.length()
+      if (d > 0.88 * this.dom.d) return nagni(ugao)
+      // ugao nazad u piksele, pa u metre: telo ostaje pod prstom
+      const metara = (ugao / Math.PI) * d * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2))
+      k._panOffset.y += metara / Math.max(0.5, Math.hypot(o.x, o.z) / d)
+    }
+  }
+
+  /** pogled u kome se vidi sve: sredina, daljina i koliko se od sredine sme otići */
+  private get dom() {
+    return this.vezba?.dom ?? { meta: SREDINA, d: this.udaljenost(), visina: 0.985, sirina: 0.5 }
+  }
+
+  /** pogled se promenio od prošle slike */
+  kameraIde = false
+  private proslaDaljina = 0
+  private vraca = false
+
+  /** pogled ne može da pobegne sa tela; pri udaljavanju se sam vraća na sredinu */
+  private drziNaTelu(dt: number) {
+    const { meta, d, visina, sirina } = this.dom
+    const cilj = this.kontrole.target
+    const daljina = this.kamera.position.distanceTo(cilj)
+    if (Math.abs(daljina - this.proslaDaljina) > 1e-4) this.vraca = daljina > this.proslaDaljina
+    this.proslaDaljina = daljina
+    const z = daljina / d
+    const pomak = cilj.clone().sub(meta)
+    const stegni = (dodatak: number) => {
+      const [y, x] = [visina, sirina].map((m) => m * Math.max(0, 1 - z) + dodatak)
+      const p = pomak.clone()
+      p.y = THREE.MathUtils.clamp(p.y, -y, y)
+      const r = Math.hypot(p.x, p.z)
+      if (r > x) {
+        p.x *= x / r
+        p.z *= x / r
+      }
+      return p
+    }
+    const novi = stegni(0.35 * Math.min(1, z))
+    if (this.vraca) novi.lerp(stegni(0), 1 - Math.exp(-dt * 9))
+    const razlika = novi.sub(pomak)
+    if (razlika.lengthSq() < 1e-10) return
+    cilj.add(razlika)
+    this.kamera.position.add(razlika)
+    this.prljavo = true
+    this.miran = 0
+    this.maliSvez = false
   }
 
   private udaljenost() {
@@ -328,9 +667,10 @@ export class Figura {
   }
 
   /** kamera na stranu sa koje se izabrani delovi najbolje vide */
-  kadrirajDelove(idjevi: string[], priblizi = 0) {
+  kadrirajDelove(idjevi: string[], priblizi = 0, odmah = false) {
     const delovi = idjevi.flatMap((id) => this.poId.get(id) ?? [])
     if (!delovi.length) return
+    if (this.vezba) return this.vezbaUKadar(false, THREE.MathUtils.radToDeg(this.najboljiUgao(idjevi)))
     this.pogled = null
     let y = 0
     let k = 0
@@ -341,8 +681,8 @@ export class Figura {
       }
     const ugao = this.najboljiUgao(idjevi)
     const d = this.udaljenost() * (1 - 0.55 * priblizi)
-    const meta = new THREE.Vector3(0, THREE.MathUtils.lerp(0.825, k ? y / k : 0.825, Math.min(1, priblizi * 1.6)), 0)
-    this.leti(new THREE.Vector3(Math.sin(ugao) * d, meta.y + 0.155, Math.cos(ugao) * d), meta)
+    const meta = new THREE.Vector3(0, THREE.MathUtils.lerp(SREDINA.y, k ? y / k : SREDINA.y, Math.min(1, priblizi * 1.6)), 0)
+    this.leti(new THREE.Vector3(Math.sin(ugao) * d, meta.y + 0.155, Math.cos(ugao) * d), meta, odmah)
   }
 
   private rtUgao = new THREE.WebGLRenderTarget(96, 160, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
@@ -361,11 +701,18 @@ export class Figura {
     const sada = Math.atan2(this.kamera.position.x - this.kontrole.target.x, this.kamera.position.z - this.kontrole.target.z)
     let naj = 0
     let najOcena = -1
+    const sredina = new THREE.Vector3(0, 0.9, 0)
+    let daljina = 5.2
+    if (this.vezba) {
+      const kugla = new THREE.Box3().setFromPoints(this.vezba.tacke).getBoundingSphere(new THREE.Sphere())
+      sredina.copy(kugla.center)
+      daljina = kugla.radius * 5.2
+    }
     this.r.setClearColor(0x000000, 0)
     for (let i = 0; i < 12; i++) {
       const u = (i * Math.PI) / 6
-      kam.position.set(Math.sin(u) * 5.2, 1, Math.cos(u) * 5.2)
-      kam.lookAt(0, 0.9, 0)
+      kam.position.set(Math.sin(u) * daljina, 0.1, Math.cos(u) * daljina).add(sredina)
+      kam.lookAt(sredina)
       this.r.setRenderTarget(this.rtUgao)
       this.r.clear()
       this.r.render(this.scena, kam)
@@ -396,6 +743,8 @@ export class Figura {
       this.kamera.position.copy(poz)
       this.kontrole.target.copy(meta)
       this.kontrole.update()
+      this.proslaDaljina = poz.distanceTo(meta)
+      this.vraca = false
       this.prljavo = true
     } else this.kameraCilj = { poz, meta }
   }
@@ -459,6 +808,10 @@ export class Figura {
       this.prljavo = true
     }
     this.kontrole.update()
+    if (this.kameraCilj) {
+      this.proslaDaljina = this.kamera.position.distanceTo(this.kontrole.target)
+      this.vraca = false
+    } else this.drziNaTelu(dt)
 
     let menja = false
     const k = 1 - Math.exp(-dt * 7)
@@ -475,6 +828,7 @@ export class Figura {
       og.value = Math.abs(cilj - og.value) < 0.01 ? cilj : og.value + (cilj - og.value) * k
       menja = true
     }
+    if (this.ide) this.otkucaj(dt)
     if (menja) {
       this.texStanje.needsUpdate = true
       this.miran = 0
@@ -492,11 +846,16 @@ export class Figura {
       this.prljavo = false
       this.crtaj()
       this.naPromenu?.(false)
+      this.kameraIde = false
       this.pratiBrzinu(t - this.proslaSlika)
       this.proslaSlika = t
     }
     this.miran += dt
-    if (!this.maliSvez && this.miran > 0.06) this.osveziMali()
+    // natpisi se raspoređuju kad kamera stane; dok telo radi vežbu, samo ga prate
+    if (!this.maliSvez && this.miran > 0.06) {
+      this.osveziMali()
+      this.naPromenu?.(true)
+    } else if (this.pomereno && !this.ide && this.miran > 0.12) this.osveziMali()
   }
 
   private proslaSlika = 0
@@ -518,28 +877,29 @@ export class Figura {
         g.visible = sloj >= 4 || sloj === 0 || sloj >= this.sloj || (!cilj && this.uPrelazu(sloj))
         for (const c of g.children) (c as THREE.Mesh).material = m
       }
+    if (this.vezba) for (const c of this.vezba.oprema.grupa.children) (c as THREE.Mesh).material = m === this.mat ? this.matOprema : this.matOpremaId
   }
 
   private uPrelazu(sloj: number) {
     return this.delovi.some((d) => d.layer === sloj && Math.max(this.stanje[d.gid * 4 + 2], this.cilj[d.gid * 4 + 2]) > 0.02)
   }
 
-  private crtaj() {
+  private crtaj(kamera: THREE.PerspectiveCamera = this.kamera, boja = this.rtBoja, id = this.rtId, cilj: THREE.WebGLRenderTarget | null = null) {
     const r = this.r
     this.sve(this.matId)
-    r.setRenderTarget(this.rtId)
+    r.setRenderTarget(id)
     r.setClearColor(0x000000, 0)
     r.clear()
-    r.render(this.scena, this.kamera)
+    r.render(this.scena, kamera)
     this.sve(this.mat)
-    r.setRenderTarget(this.rtBoja)
+    r.setRenderTarget(boja)
     r.clear()
-    r.render(this.scena, this.kamera)
-    r.setRenderTarget(null)
+    r.render(this.scena, kamera)
+    r.setRenderTarget(cilj)
     const u = this.matSlika.uniforms
-    u.tBoja.value = this.rtBoja.texture
-    u.tId.value = this.rtId.texture
-    u.tDubina.value = this.rtId.depthTexture
+    u.tBoja.value = boja.texture
+    u.tId.value = id.texture
+    u.tDubina.value = id.depthTexture
     r.render(this.kvadScena, this.kvadKam)
   }
 
@@ -553,8 +913,11 @@ export class Figura {
     this.r.readRenderTargetPixels(this.rtMali, 0, 0, this.rtMali.width, this.rtMali.height, this.mali)
     this.r.setRenderTarget(null)
     this.maliSvez = true
-    this.naPromenu?.(true)
+    this.pomereno = false
+    this.miran = 0
   }
+  /** telo se pomerilo od poslednje male slike */
+  private pomereno = false
 
   private gidNa(x: number, y: number): number {
     const mx = Math.floor((x / this.w) * this.rtMali.width)
@@ -571,13 +934,24 @@ export class Figura {
   /** položaj sidra na ekranu; f = koliko gleda ka posmatraču */
   projektuj(s: Sidro) {
     const v = this.v1.set(...s.p)
-    const f = this.v2.copy(this.kamera.position).sub(v).normalize().dot(this.v3.set(...s.n))
+    const n = this.v3.set(...s.n)
+    if (this.vezba) this.kostur.pomeri(v, n, s.k, s.w)
+    const ka = this.v2.copy(this.kamera.position).sub(v).normalize()
+    // u pokretu ruka ili noga zađe iza trupa ili glave
+    const iza = !!this.vezba && this.trup.some(([c, r]) => {
+      const o = this.v4.copy(c).sub(v)
+      const duz = o.dot(ka)
+      return duz > 0.1 && o.lengthSq() - duz * duz < (0.8 * r) ** 2
+    })
+    const f = iza ? -1 : ka.dot(n)
     v.project(this.kamera)
     return { x: ((v.x + 1) / 2) * this.w, y: ((1 - v.y) / 2) * this.h, f }
   }
   private v1 = new THREE.Vector3()
   private v2 = new THREE.Vector3()
   private v3 = new THREE.Vector3()
+  private v4 = new THREE.Vector3()
+  private trup: [THREE.Vector3, number][] = []
 
   /** najbolje vidljivo mesto za natpis, posebno za levu i desnu stranu ekrana */
   sidra(idjevi: string[]): { leva: Sidro | null; desna: Sidro | null } {
@@ -587,7 +961,8 @@ export class Figura {
     for (const id of idjevi)
       for (const deo of this.poId.get(id) ?? [])
         for (const a of deo.anchors) {
-          const k: Sidro = { deo, p: [a[0], a[1], a[2]], n: [a[3], a[4], a[5]] }
+          if (this.vezba?.izvedba.jedna && a[0] < 0) continue
+          const k: Sidro = { deo, p: [a[0], a[1], a[2]], n: [a[3], a[4], a[5]], k: a.slice(7, 11), w: a.slice(11, 15) }
           const { x, y, f } = this.projektuj(k)
           if (f < 0.12) continue
           const g = this.slobodno
@@ -604,13 +979,29 @@ export class Figura {
 
   /** x ose tela na ekranu */
   osaX() {
+    if (this.vezba) {
+      const [l, d] = this.ivice()
+      return (l + d) / 2
+    }
     const v = this.v1.set(0, this.kontrole.target.y, 0).project(this.kamera)
     return ((v.x + 1) / 2) * this.w
   }
 
-  /** koliko piksela ima jedan metar u ravni tela */
-  get metar() {
-    return this.h / (2 * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2)) * this.kamera.position.distanceTo(this.kontrole.target))
+  /** leva i desna ivica figure na ekranu, za kolone natpisa */
+  ivice(): [number, number] {
+    if (!this.vezba) {
+      // koliko piksela ima jedan metar u ravni tela
+      const metar = this.h / (2 * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2)) * this.kamera.position.distanceTo(this.kontrole.target))
+      const osa = this.osaX()
+      return [osa - 0.5 * metar, osa + 0.5 * metar]
+    }
+    let [l, d] = [Infinity, -Infinity]
+    for (const t of this.vezba.tacke) {
+      const x = ((this.v1.copy(t).project(this.kamera).x + 1) / 2) * this.w
+      l = Math.min(l, x)
+      d = Math.max(d, x)
+    }
+    return [l, d]
   }
 
   // ------------------------------------------------------------------ miš i dodir
@@ -620,13 +1011,14 @@ export class Figura {
   private naPokret = (e: PointerEvent) => {
     if (e.buttons || e.pointerType === 'touch') return
     const b = this.platno.getBoundingClientRect()
+    if (this.pomereno && this.maliSvez) this.osveziMali()
     this.naNadletanje?.(this.deoNa(e.clientX - b.left, e.clientY - b.top), e.clientX - b.left, e.clientY - b.top)
   }
 
   private naPustanje = (e: PointerEvent) => {
     if (Math.hypot(e.clientX - this.dole[0], e.clientY - this.dole[1]) > 6) return
     const b = this.platno.getBoundingClientRect()
-    if (!this.maliSvez) this.osveziMali()
+    if (!this.maliSvez || this.pomereno) this.osveziMali()
     this.naKlik?.(this.deoNa(e.clientX - b.left, e.clientY - b.top))
   }
 

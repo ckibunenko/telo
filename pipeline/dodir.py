@@ -41,6 +41,8 @@ def razdvoji(items, strana, averager, pojas=0.009, razmak=0.0015):
         w = smooth(*PAZUH, V[:, 2]) > 0.5
         if w.any():
             mera[deo(it)] = max(mera.get(deo(it), -1.0), float(masa.citaj(f, lo, V[w]).max()))
+        if it["kind"] == "marble":  # vajana šaka samo prati ruku
+            continue
         k = np.clip(((V - lo) / masa.KORAK).round().astype(int), 0, np.array(f.shape) - 1)
         np.maximum.at(prodor, tuple(k.T), np.clip(masa.citaj(f, lo, V) + razmak, 0, None) * smooth(*PAZUH, V[:, 2]))
     pre = float(prodor.max())

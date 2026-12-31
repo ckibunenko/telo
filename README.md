@@ -2,7 +2,10 @@
 
 **[ckibunenko.github.io/telo](https://ckibunenko.github.io/telo/)**
 
-3D atlas mišića i skeleta sa 648 vežbi. Izabereš vežbu i vidiš koji mišići rade, ili klikneš mišić i vidiš sve vežbe koje ga rade.
+3D atlas mišića i skeleta sa 648 vežbi, u dva taba:
+
+- **Mišići**: šta svaki mišić radi, odakle polazi, gde se pripaja i koji ga živac pokreće, plus provera znanja u kojoj mišić pronalaziš na telu.
+- **Vežbe**: koji mišići rade u vežbi i koje vežbe rade izabrani mišić. Za 30 vežbi telo i samo pokazuje pokret, sa spravom.
 
 ## Pokretanje
 
@@ -15,6 +18,10 @@ npm test
 npm run objavi     # proveri, izgradi i pošalji na granu gh-pages
 ```
 
+## Izmena opisa mišića
+
+`src/podaci/anatomija.ts` ima po jedan red za svaki mišić: šta radi, polazište, pripoj i živac. `npm test` prijavljuje mišić bez opisa.
+
 ## Izmena vežbi
 
 - `data/vezbe-izvor.txt`: spisak vežbi po grupi i opremi.
@@ -25,6 +32,16 @@ npm run objavi     # proveri, izgradi i pošalji na granu gh-pages
 
 Jačine su stručna procena iz funkcionalne anatomije, nisu EMG merenja.
 
+## Pokret
+
+- `src/vezbe/izvedbe.ts`: početni i krajnji položaj i sprava za svaku vežbu koju telo izvodi. Ključ je naziv vežbe iz spiska.
+- `src/vezbe/gradja.ts`: stavovi, pokreti ruku i sprave od kojih se vežbe sklapaju.
+- `src/vezbe/opisi.ts`: kratka uputstva.
+- `src/figura/Kostur.ts`: iz zadatih položaja šaka, stopala i trupa računa položaj svake kosti.
+- `src/figura/Tok.ts`: kako pokret teče: ritam, koji zglob kreće prvi, ravnoteža prema tegu i disanje. Po vežbi se podešava poljem `nacin` u `izvedbe.ts`.
+
+Nova vežba se dodaje u `izvedbe.ts` i `opisi.ts`. `npm test` prijavljuje ako šake ne dohvataju spravu, ako se zglob previše uvrće ili ako pokret trzne.
+
 ## Prikaz u drugoj aplikaciji
 
 `src/figura/` ne zavisi od React-a:
@@ -33,11 +50,13 @@ Jačine su stručna procena iz funkcionalne anatomije, nisu EMG merenja.
 const f = new Figura(canvas)
 await f.ucitaj('/model/telo.glb', '/model/telo.json')
 f.postaviAktivnost({ pec_sternalni: 1, triceps_duga: 0.6 })
+f.izvodi(izvedba('Dumbbell Bench Press'))   // iz src/vezbe
+f.pusti(true)
 ```
 
 ## Izmena 3D modela
 
-`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, punoća mišića u `pipeline/masa.py`, stav u `pipeline/poza.py`, trbušni zid u `pipeline/trbuh.py`, naleganje ruku na telo u `pipeline/dodir.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
+`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, punoća mišića u `pipeline/masa.py`, stav u `pipeline/poza.py`, trbušni zid u `pipeline/trbuh.py`, naleganje ruku na telo u `pipeline/dodir.py`, vajana šaka koja drži teg u `pipeline/saka.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
 
 ## Poreklo i licence
 

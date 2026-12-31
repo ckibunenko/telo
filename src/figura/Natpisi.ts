@@ -21,6 +21,8 @@ interface Red {
   sidro: Sidro | null
   y: number
   ciljY: number
+  /** visina tačke pri poslednjem crtanju */
+  pY: number
   visina: number
 }
 
@@ -31,6 +33,8 @@ export class Natpisi {
   private redovi = new Map<string, Red>()
   private raf = 0
   sirina = 150
+  /** najširi natpis u svakoj koloni */
+  private siroke = { leva: 150, desna: 150 }
   najvise = 16
 
   constructor(
@@ -64,7 +68,7 @@ export class Natpisi {
       const linija = document.createElementNS(NS, 'path')
       const tacka = document.createElementNS(NS, 'circle')
       tacka.setAttribute('r', '3.4')
-      const r: Red = { n, dugme, linija, tacka, strana: null, sidro: null, y: 0, ciljY: 0, visina: 16 }
+      const r: Red = { n, dugme, linija, tacka, strana: null, sidro: null, y: 0, ciljY: 0, pY: 0, visina: 16 }
       dugme.addEventListener('click', () => this.naKlik(r.n))
       this.tekst(r)
       this.el.append(dugme)
@@ -133,10 +137,11 @@ export class Natpisi {
       zauzeto[strana] += r.visina + 8
       kolone[strana].push(r)
       r.dugme.dataset.strana = strana
-      r.ciljY = this.f.projektuj(r.sidro!).y
-      if (novi) r.y = r.ciljY
+      r.ciljY = r.pY = this.f.projektuj(r.sidro!).y
+      if (novi || r.y < s.t || r.y > s.b) r.y = r.ciljY
       this.vidljiv(r, true)
     }
+    for (const s of ['leva', 'desna'] as const) this.siroke[s] = Math.min(this.sirina, Math.max(0, ...kolone[s].map((r) => r.dugme.offsetWidth)))
     for (const k of [kolone.leva, kolone.desna]) {
       k.sort((a, b) => a.ciljY - b.ciljY)
       // razmakni preklopljene, pa vrati u okvir
@@ -172,14 +177,19 @@ export class Natpisi {
 
   private crtaj() {
     const s = this.f.slobodno
-    const osa = this.f.osaX()
-    const pola = 0.5 * this.f.metar + 14
-    const xL = Math.max(osa - pola, s.l + this.sirina)
-    const xD = Math.min(osa + pola, s.r - this.sirina)
+    const [l, d] = this.f.ivice()
+    const xL = Math.max(l - 14, s.l + this.siroke.leva + 6)
+    const xD = Math.min(d + 14, s.r - this.siroke.desna - 6)
     for (const r of this.redovi.values()) {
       if (!r.sidro || !r.strana) continue
       const p = this.f.projektuj(r.sidro)
-      this.vidljiv(r, p.f > 0.02)
+      if (this.f.kameraIde) {
+        // dok se pogled pomera, naziv ide sa svojom tačkom; kad stane, sve se ponovo rasporedi
+        r.y += p.y - r.pY
+        r.ciljY += p.y - r.pY
+      }
+      r.pY = p.y
+      this.vidljiv(r, p.f > 0.02 && p.x > s.l && p.x < s.r && Math.min(p.y, r.y) > s.t - 4 && Math.max(p.y, r.y) < s.b + 4)
       const levo = r.strana === 'leva'
       const x = levo ? xL : xD
       r.dugme.style.transform = `translate(${x.toFixed(1)}px, ${r.y.toFixed(1)}px) translate(${levo ? '-100%' : '0'}, -50%)`

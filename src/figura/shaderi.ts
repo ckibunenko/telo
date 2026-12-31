@@ -17,47 +17,101 @@ in float aDeo;      // broj dela tela; desna strana + 256
 uniform sampler2D uStanje;
 uniform float uPuls;
 uniform float uFazaMax;
+uniform int uMiruje;        // strana koja ne radi (1 = desna), -1 = rade obe
+uniform float uDah;         // koliko je grudni koš širi (+) ili uži (-) nego u mirovanju
+uniform float uStegnuto;    // u vežbi: 0 = mišići koji rade su istegnuti, 1 = zgrčeni
+in vec4 aKosti; in vec4 aTezine;   // četvrta težina je ostatak do 1; na njenom mestu je senka za kretanje
+uniform sampler2D uKosti;   // dualni kvaternioni: red 0 osnovni stav, red 1 trenutni položaj
+uniform float uPokret;      // 0 = osnovni stav, bez računa
+uniform vec4 uSaka;         // kosti palca (od-do) i prstiju sa šakom (od-do); x < 0 = crtaju se odvojene kosti i tetive šake
+uniform vec4 uRucje;        // lakatna kost, žbica, visina na kojoj tetive prelaze u vajanu šaku, broj njenog dela
+uniform vec3 uKostiju;      // broj središnjih kostiju, kostiju jednog uda, desnih
 out vec3 vPos; out vec3 vObj; out vec3 vN;
-out vec4 vBoja; out vec2 vVlakno;
+out vec4 vBoja; out vec2 vVlakno; out float vSaka;
 flat out int vDeo; flat out int vStrana;
+void stopi(int red, ivec4 k, vec4 t, out vec4 r, out vec4 d){
+  r = vec4(0.); d = vec4(0.);
+  for (int i = 0; i < 4; i++) {
+    if (t[i] <= 0.) continue;
+    r += t[i] * texelFetch(uKosti, ivec2(k[i] * 2, red), 0);
+    d += t[i] * texelFetch(uKosti, ivec2(k[i] * 2 + 1, red), 0);
+  }
+  float n = 1. / length(r); r *= n; d *= n;
+}
+vec3 okreni(vec4 q, vec3 a){ return a + 2. * cross(q.xyz, cross(q.xyz, a) + q.w * a); }
+vec3 pomak(vec4 r, vec4 d){ return 2. * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
 void main(){
   int deo = int(aDeo + .5);
   vStrana = deo >> 8; deo &= 255;
   vec4 st = texelFetch(uStanje, ivec2(deo, 0), 0);
+  if (vStrana == uMiruje) st.r = 0.;
   vec4 w = modelMatrix * vec4(position, 1.);
   vec3 n = normalize(mat3(transpose(inverse(modelMatrix))) * normal);
+  vObj = w.xyz;
+  vBoja = aBoja;
+  vSaka = 0.;
+  if (uPokret > .5) {
+    vec4 tez = vec4(aTezine.xyz, max(0., 1. - aTezine.x - aTezine.y - aTezine.z));
+    if (tez.w < .002) tez.w = 0.;
+    // ruka više ne leži uz telo: senka iz raširenog stava
+    vBoja.g = aTezine.w * min(1., aBoja.g / max(aBoja.a, .02));
+    vBoja.a = aTezine.w;
+    ivec4 k = ivec4(aKosti + .5);
+    bool podSakom = uSaka.x >= 0. && deo != int(uRucje.w + .5);
+    vec4 b = vec4(k);
+    vec4 ruka = step(uSaka.x, b) * step(b, vec4(uSaka.y)) + step(uSaka.z, b) * step(b, vec4(uSaka.w)) + vec4(equal(b, uRucje.xxxx)) + vec4(equal(b, uRucje.yyyy));
+    if (vStrana == 1) k += ivec4(greaterThanEqual(k, ivec4(int(uKostiju.x)))) * int(uKostiju.y);
+    vec4 r0, d0, r1, d1;
+    stopi(0, k, tez, r0, d0);
+    stopi(1, k, tez, r1, d1);
+    vec4 nazad = vec4(-r0.xyz, r0.w);
+    vec3 izvor = okreni(nazad, w.xyz - pomak(r0, d0));   // mesto u izvornom položaju, gde ruka visi
+    // udah: rebra se dižu, šire u stranu i napred, a leđa ostaju gde jesu
+    float trup = dot(tez, vec4(lessThan(b, uKostiju.xxxx))) * uDah;
+    float rebra = exp(-pow((izvor.y - 1.27) / .13, 2.)), stomak = exp(-pow((izvor.y - 1.06) / .085, 2.));
+    izvor += trup * vec3(izvor.x * .05 * rebra, .007 * rebra, smoothstep(-.1, .08, izvor.z) * (.016 * rebra + .009 * stomak));
+    if (podSakom && dot(tez, ruka) > .5) vSaka = .5 + (uRucje.z - izvor.y) * 100.;
+    w.xyz = okreni(r1, izvor) + pomak(r1, d1);
+    n = okreni(r1, okreni(nazad, n));
+  }
   // stezanje: trbuh aktivnog mišića zadeblja, krajevi (tetive) miruju
   float trbuh = (1. - aBoja.r) * (1. - aBoja.b) * sin(3.14159 * clamp(aVlakno.y, 0., 1.));
-  w.xyz += n * trbuh * st.r * (.0022 + .0016 * uPuls);
-  vPos = w.xyz; vObj = w.xyz; vN = n;
-  vBoja = aBoja; vVlakno = vec2(aVlakno.x * uFazaMax, aVlakno.y); vDeo = deo;
+  float zaobli = fract(texelFetch(uStanje, ivec2(deo, 1), 0).r) > .1 ? .0085 : .0036;
+  w.xyz += n * trbuh * st.r * (uPokret > .5 ? mix(.0010, zaobli, uStegnuto) : .0022 + .0016 * uPuls);
+  vPos = w.xyz; vN = n;
+  vVlakno = vec2(aVlakno.x * uFazaMax, aVlakno.y); vDeo = deo;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
 
 export const FRAG_ID = /* glsl */ `
 precision highp float;
 uniform sampler2D uStanje;
-in vec3 vPos; in vec3 vN; in vec4 vBoja; in vec2 vVlakno; in vec3 vObj;
+in vec3 vPos; in vec3 vN; in vec4 vBoja; in vec2 vVlakno; in vec3 vObj; in float vSaka;
 flat in int vDeo; flat in int vStrana;
 layout(location=0) out vec4 oId;
 void main(){
   vec4 st = texelFetch(uStanje, ivec2(vDeo, 0), 0);
-  if (st.b < .5) discard;
+  if (st.b < .5 || vSaka > .5) discard;
   vec3 n = normalize(mat3(viewMatrix) * vN);
   // R: broj dela (0-255), G: dubina kao kosina, BA: normala
   oId = vec4(float(vDeo) / 255., vStrana == 1 ? 1. : 0., n.xy * .5 + .5);
 }`
 
+export const KUGLE = 24
 export const FRAG = /* glsl */ `
+#define KUGLE ${KUGLE}
 precision highp float;
 precision highp int;
 uniform sampler2D uStanje;
 uniform float uOgoljeno;     // 0 = cela figura, 1 = skinuti slojevi (koristi senku svog sloja)
 uniform vec3 uSvetlo;        // u prostoru kamere
 uniform float uMermerSve;
+uniform vec4 uKugle[KUGLE];    // telo kao kugle: senka koju baca na opremu i postolje
+uniform int uImaKugle;
+uniform int uMiruje;
 in vec3 vPos; in vec3 vObj; in vec3 vN;
-in vec4 vBoja; in vec2 vVlakno;
-flat in int vDeo;
+in vec4 vBoja; in vec2 vVlakno; in float vSaka;
+flat in int vDeo; flat in int vStrana;
 layout(location=0) out vec4 oBoja;
 ${NOISE}
 vec3 ramp(vec3 a, vec3 b, vec3 c, vec3 d, float t){
@@ -69,15 +123,24 @@ vec3 S(vec3 c){ return pow(c/255., vec3(2.2)); }
 void main(){
   vec4 st = texelFetch(uStanje, ivec2(vDeo, 0), 0);   // aktivnost, istaknuto, vidljivo, mermer
   vec4 vr = texelFetch(uStanje, ivec2(vDeo, 1), 0);   // vrsta, uloga (0-1), -, -
-  if (st.b < .02) discard;
+  if (st.b < .02 || vSaka > .5) discard;
   if (st.b < .98 && hash1(floor(gl_FragCoord.xyx * .5)) > st.b) discard;
   int vrsta = int(vr.r + .5);
+  if (vStrana == uMiruje && vrsta <= 1) { st.r = 0.; st.a = 1.; }
 
   vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vPos);
   if (dot(N, V) < 0.) N = -N;
   float ao = mix(vBoja.g, vBoja.a, uOgoljeno);
   ao = pow(clamp(ao, 0., 1.), 1.15);
+  if (uImaKugle == 1) {
+    for (int i = 0; i < KUGLE; i++) {
+      vec3 d = uKugle[i].xyz - vPos;
+      float l = max(length(d), uKugle[i].w * .9);
+      ao *= 1. - .80 * clamp(dot(N, d) / l * .75 + .25, 0., 1.) * min(1., pow(uKugle[i].w / l, 2.));
+    }
+    ao = max(ao, .10);
+  }
 
   // ---- vlakna
   float n1 = fbm(vObj * 22.), n2 = vnoise(vObj * 150.);
@@ -156,8 +219,20 @@ void main(){
     boja = vrsta == 3 ? mix(kost, hrs, vr.b * (1. - uOgoljeno)) : hrs;
     float kc = .5 + .5 * sin((vObj.y * 1.3 + vObj.x * .5 + vObj.z * .4) * 900. + zr * 9.);
     boja *= 1. - .20 * smoothstep(.6, .95, kc) * (1. - smoothstep(.35, .75, t)) * (1. - smoothstep(.6, 1.6, fwidth(vObj.y * 900.)));
-  } else {
+  } else if (vrsta == 6) {
     boja = vec3(0.); mermer = 1.;
+  } else {
+    // oprema: gvožđe, koža, guma i drvo istom olovkom
+    float zr = fbm(vObj * (vrsta == 10 ? vec3(18., 160., 160.) : vec3(90.)));
+    float sj = pow(clamp(dot(reflect(-L, N), V), 0., 1.), vrsta == 7 ? 14. : 5.);
+    float t = clamp(ton * .92 + (zr - .5) * .10 + sj * (vrsta == 7 ? .42 : .10), 0., 1.);
+    boja = vrsta == 7 ? ramp(S(vec3(22,26,30)), S(vec3(58,66,72)), S(vec3(112,122,128)), S(vec3(226,232,234)), t)
+         : vrsta == 8 ? ramp(S(vec3(46,34,26)), S(vec3(104,82,62)), S(vec3(158,132,104)), S(vec3(214,194,166)), t)
+         : vrsta == 9 ? ramp(S(vec3(28,38,36)), S(vec3(72,92,86)), S(vec3(128,150,140)), S(vec3(204,218,208)), t)
+         : ramp(S(vec3(58,42,26)), S(vec3(128,98,62)), S(vec3(188,156,112)), S(vec3(236,216,180)), t);
+    float hs = .5 + .5 * sin((gl_FragCoord.x * .62 + gl_FragCoord.y * .78) * .95 + zr * 5.);
+    boja *= 1. - .20 * (1. - smoothstep(.25, .70, t)) * smoothstep(.45, .95, hs);
+    mermer = 0.;
   }
 
   if (mermer > .001) {
@@ -189,6 +264,7 @@ precision highp float;
 uniform sampler2D tBoja, tId, tDubina, uStanje;
 uniform vec2 uPx; uniform float uBlizu, uDaleko, uDebljina;
 uniform vec3 uPapir;
+uniform vec4 uRucje;
 in vec2 vUv;
 layout(location=0) out vec4 oBoja;
 ${NOISE}
@@ -204,12 +280,19 @@ void main(){
   vec4 i0 = texture(tId, vUv);
   float d0 = lin(texture(tDubina, vUv).r);
   float eId = 0., eD = 0., eN = 0.;
+  bool ravno = i0.r * 255. > 239.5;   // oprema i postolje: ravna ploča gledana ukoso nije ivica
+  float preth = 0.;
   vec2 o[4] = vec2[4](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
   for (int k = 0; k < 4; k++) {
     vec4 i1 = texture(tId, vUv + o[k] * p);
     float d1 = lin(texture(tDubina, vUv + o[k] * p).r);
-    eId += step(.0025, abs(i1.r - i0.r) + abs(i1.g - i0.g) * step(.004, i0.r));
-    eD = max(eD, smoothstep(.010, .030, abs(d1 - d0)));
+    // tetive se sa podlaktice nastavljaju na šaku, pa tu nema crte
+    bool spoj = min(abs(i0.r * 255. - uRucje.w), abs(i1.r * 255. - uRucje.w)) < .5 && min(i0.r, i1.r) > .002;
+    if (!spoj) eId += step(.0025, abs(i1.r - i0.r) + abs(i1.g - i0.g) * step(.004, i0.r));
+    float korak = d1 - d0;
+    if (!ravno) eD = max(eD, smoothstep(.010, .030, abs(korak)));
+    else if ((k & 1) == 1) eD = max(eD, smoothstep(.010, .030, abs(korak + preth)));
+    preth = korak;
     eN += smoothstep(.55, 1.2, length(i1.ba - i0.ba) * 2.);
   }
   float ima = step(.002, i0.r);

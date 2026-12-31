@@ -53,6 +53,11 @@ RUKA = {"nadlaktica", "lakatna", "zbica", "saka", "palac0", "palac1", "palac2"} 
 NOGA = {"butina", "casica", "cevanica", "stopalo", "nozni_prsti"}
 
 
+# od kog do kog rastojanja od ramena mišić prelazi sa trupa na nadlakticu
+PRIPOJ = {"latissimus": (0.125, 0.045), "teres_major": (0.115, 0.045), "pec_minor": (0, 0), "pec_": (0.17, 0.07),
+          "infraspinatus": (0.065, 0.028), "supraspinatus": (0.055, 0.024), "teres_minor": (0.065, 0.028), "subscapularis": (0.055, 0.024)}
+LOPATICNI = {"teres_major", "infraspinatus", "supraspinatus", "teres_minor", "subscapularis", "trapez_gornji", "trapez_srednji"}
+
 MEKOCA = dict(udovi=(3.0, 0.012), trup=(4.0, 0.0015))  # stepen opadanja i ublažavanje uz samu kost
 STRUK = (1.025, 1.215)
 
@@ -165,6 +170,7 @@ class Poza:
         self.mid = [s for s in ("karlica", "L5", "L4", "L3", "L2", "L1", "grudi", "C7", "C6", "C5", "C4", "C3", "C2", "glava")]
         self.seg = self.mid + sorted(s for s in self.cloud if s not in self.mid)
         self.M = {}
+        self.zglobovi = {}  # mesta zglobova u izvornom položaju, za kretanje u aplikaciji
         mid = self._sredina()
         for side in "LD":
             par = mid if side == "L" else {k: MIR @ m @ MIR for k, m in mid.items()}
@@ -197,6 +203,7 @@ class Poza:
                 h = 0.5 * (z[s] + z[pre])
             body = cl[s if k < n else pre]
             j = np.array([0.0, np.percentile(body[:, 1], 25), h])
+            self.zglobovi[s] = j
             Rk = slerp(A, B, k / n)
             q = ap(out[pre], j)
             M = np.eye(4)
@@ -211,6 +218,8 @@ class Poza:
 
         # noga: od stopala naviše
         ball = np.array([ank[0] + 0.012, cl["nozni_prsti"][:, 1].max() - 0.012, 0.018 + H.TLO * self.level])
+        self.sho = sho
+        self.zglobovi.update(butina=hip, cevanica=kne, stopalo=ank, nozni_prsti=ball, nadlaktica=sho, lakatna=elb, saka=wri)
         yaw = R(Z, st["okret"])
         Rf = yaw @ R(X, st["peta"])
         ball2 = np.array([*st["stopalo"], ball[2]])
@@ -244,6 +253,7 @@ class Poza:
 
         # ruka: od ramena naniže
         sc = np.array([0.022, -0.045, cl["pojas"][:, 2].max() - 0.03])
+        self.zglobovi["pojas"] = sc
         out["pojas"] = par["grudi"] @ about(sc, R(Y, -st["pojas"]))
         G = out["pojas"]
         # ugao nadlaktice je zadat prema prostoru, da ruka visi bez obzira na nagib trupa
@@ -254,6 +264,7 @@ class Poza:
         out["lakatna"] = E
         head, _ = kraj(cl["zbica"], elb)
         styl, _ = kraj(cl["lakatna"], wri)
+        self.zglobovi.update(zbica=head, zbica_osa=styl)
         P = about(head, R(unit(styl - head), st["pronacija"]))
         out["zbica"] = E @ P
         W = out["zbica"] @ about(wri, R(X, -st["saka"]))
@@ -266,6 +277,7 @@ class Poza:
             for s in range(3):
                 name = f"prst{k}{s}"
                 j, dr = kraj(cl[name], od)
+                self.zglobovi[name], self.zglobovi[name + "_smer"] = j, dr
                 rot = R(unit(np.cross(-Y, dr)), -f * ugao[k][s])
                 if s == 0:
                     rot = R(Y, skupi[k]) @ rot
@@ -273,11 +285,13 @@ class Poza:
                 out[name] = Q
                 od = j
         j, dr = kraj(cl["palac0"], wri)
+        self.zglobovi["palac0"], self.zglobovi["palac0_smer"] = j, dr
         ax = unit(np.cross(unit(np.array([-0.8, -0.6, 0.0])), dr))
         Q = W @ about(j, R(ax, -13 * f) @ R(Y, 9))
         out["palac0"] = Q
         for s, g in ((1, 10), (2, 16)):
             j, dr = kraj(cl[f"palac{s}"], j)
+            self.zglobovi[f"palac{s}"], self.zglobovi[f"palac{s}_smer"] = j, dr
             Q = Q @ about(j, R(unit(np.cross(unit(np.array([-0.8, -0.6, 0.0])), dr)), -g * f))
             out[f"palac{s}"] = Q
         return out
@@ -344,6 +358,52 @@ class Poza:
             W = W * (1 - m) + H_ * m
         return W
 
+    def tezine_kretanja(self, items, W):
+        """Osnovni stav jedva pomera ruke; za ruke iznad glave mišići koji idu sa trupa na nadlakticu smeju da
+        je prate samo uz sam pripoj, inače se od njih naprave krila."""
+        seg = self.mid if items[0]["side"] == "M" else self.seg
+        if "nadlaktica" not in seg:
+            return W
+        W = W.copy()
+        nad, poj, gru = (seg.index(s) for s in ("nadlaktica", "pojas", "grudi"))
+        a = 0
+        for it in items:
+            b = a + len(it["V"])
+            i, w = it["id"], W[a:b]
+            r = np.linalg.norm(it["V"] - self.sho, axis=1)
+            dom = next((v for k, v in PRIPOJ.items() if i.startswith(k)), None)
+            if dom is None and it["region"] in ("grudi", "leđa"):
+                dom = (0, 0)
+            if dom is not None:
+                f = smooth(dom[0], dom[1], r) if dom[0] else np.zeros(len(r))
+                visak = w[:, nad] * (1 - f)
+                w[:, nad] -= visak
+                ka = poj if i in LOPATICNI else gru
+                w[:, ka] += visak
+            if i.startswith("deltoid") and it.get("u") is not None:
+                u = np.clip(it["u"], 0, 1)
+                if np.corrcoef(u, it["V"][:, 2])[0, 1] > 0:
+                    u = 1 - u
+                t = smooth(0.03, 0.62, u)
+                w[:] = 0
+                w[:, nad], w[:, poj] = t, 1 - t
+            if it["region"] == "podlaktica":
+                # dlan se okreće celom donjom polovinom podlaktice, a ne samo na ručju
+                la, zb = seg.index("lakatna"), seg.index("zbica")
+                visak = w[:, la] * (1 - smooth(self.zglobovi["saka"][2] + 0.005, self.zglobovi["saka"][2] + 0.13, it["V"][:, 2]))
+                w[:, la] -= visak
+                w[:, zb] += visak
+            a = b
+        return W / W.sum(1, keepdims=True)
+
+    def rasiren(self, items, W):
+        """Ruke i noge razmaknute od tela, za senke koje važe dok se figura kreće."""
+        seg = self.mid if items[0]["side"] == "M" else self.seg
+        ruka = about(self.sho, R(Y, -72))
+        noga = about(self.zglobovi["butina"], R(Y, -20))
+        Ms = np.stack([ruka if s in RUKA else noga if s in NOGA else np.eye(4) for s in seg])
+        return dqs(np.concatenate([next(iter(i["strane"].values())) if i.get("strane") else i["V"] for i in items]), W, Ms)
+
     def primeni(self, V, side, W):
         """side: L, D (u ogledalu) ili M. Vraća nova temena."""
         seg, W = W
@@ -365,3 +425,13 @@ def dqs(V, W, Ms):
     rot = V + 2 * np.cross(b, np.cross(b, V) + a * V)
     tr = 2 * (a * d[:, 1:] - d[:, :1] * b + np.cross(b, d[:, 1:]))
     return rot + tr
+
+
+def cetiri(W):
+    """Najviše četiri kosti po temenu, težine kao bajtovi sa zbirom 255."""
+    i = np.argsort(-W, axis=1)[:, :4]
+    w = np.take_along_axis(W, i, 1)
+    w = w / np.maximum(w.sum(1, keepdims=True), 1e-9) * 255
+    b = np.floor(w).astype(int)
+    b[:, 0] += 255 - b.sum(1)
+    return np.where(b > 0, i, 0).astype(np.uint8), b.astype(np.uint8)

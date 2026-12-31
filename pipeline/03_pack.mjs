@@ -34,6 +34,9 @@ for (const m of meta.meshes) {
     .setAttribute('COLOR_0', acc('VEC4', view(Uint8Array, m.color), true))
     .setIndices(deljeno(m.index, () => acc('SCALAR', view(Uint32Array, m.index))))
   if (m.uv) prim.setAttribute('TEXCOORD_0', deljeno(m.uv, () => acc('VEC2', view(Float32Array, m.uv))))
+  // kosti i težine za kretanje; obične oznake jer ovo nije glTF skelet
+  prim.setAttribute('_KOSTI', deljeno(m.kosti, () => acc('VEC4', view(Uint8Array, m.kosti))))
+  prim.setAttribute('_TEZINE', deljeno(m.tezine, () => acc('VEC4', view(Uint8Array, m.tezine), true)))
   if (m.gid) {
     // broj dela kao 16-bitna koordinata: celi brojevi preživljavaju kompresiju bez gubitka
     prim.setAttribute('TEXCOORD_1', deljeno(m.gid, () => {
@@ -59,5 +62,5 @@ const io = new NodeIO()
   .registerDependencies({ 'meshopt.encoder': MeshoptEncoder })
 const glb = await io.writeBinary(doc)
 writeFileSync(out, glb)
-if (partsOut) writeFileSync(partsOut, JSON.stringify({ phaseMax: meta.phaseMax, parts: meta.parts }))
+if (partsOut) writeFileSync(partsOut, JSON.stringify({ phaseMax: meta.phaseMax, kostur: meta.kostur, parts: meta.parts }))
 console.log(out, (glb.byteLength / 1e6).toFixed(2), 'MB')

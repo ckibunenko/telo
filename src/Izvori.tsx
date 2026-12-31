@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { IZVODIVE } from './vezbe'
 
 export function Izvori({ zatvori }: { zatvori: () => void }) {
   const d = useRef<HTMLDialogElement>(null)
@@ -12,6 +13,8 @@ export function Izvori({ zatvori }: { zatvori: () => void }) {
       <div>
         <h2>O podacima i modelu</h2>
         <p>Koliko koji mišić radi je stručna procena po obrascu pokreta, iz funkcionalne anatomije. Nije EMG merenje, i zavisi od izvođenja, hvata i težine.</p>
+        <p>Opisi mišića su skraćeni i odnose se na uobičajenu građu. Pripoji i živci se od čoveka do čoveka pomalo razlikuju.</p>
+        <p>Pokret i kratko uputstvo ima {IZVODIVE.length} vežbi. Pokazuju uobičajenu tehniku, a sprave su pojednostavljene.</p>
         <p>
           Mišići i kosti: <a href="https://www.z-anatomy.com" target="_blank" rel="noreferrer">Z-Anatomy</a>, licenca <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.sr" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>, na osnovu BodyParts3D, © The Database Center for Life Science, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Oblik je izmenjen u atletsku građu, telo je postavljeno u stav, a površine su ponovo izrađene; izmenjeni model je pod istom licencom, CC BY-SA 4.0.
         </p>

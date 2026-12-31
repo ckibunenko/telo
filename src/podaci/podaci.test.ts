@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { atlasNatpisi, MISICI, nivo, pretrazi, pretraziMisice, PO_SLUGU, stavke, VEZBE, vezbeZaMisic } from './index'
+import { ANATOMIJA } from './anatomija'
+import { atlasNatpisi, glave, izdvojMisice, MISICI, nivo, pretrazi, pretraziMisice, PO_SLUGU, REGIJE, stavke, VEZBE, vezbeZaMisic } from './index'
 
 const v = (naziv: string) => VEZBE.find((x) => x.naziv === naziv)!
 const jak = (naziv: string) => stavke(v(naziv).m).filter((s) => s.nivo === 'glavni').flatMap((s) => s.ids)
@@ -90,6 +91,40 @@ describe('pretraga', () => {
   it('nalazi mišić po srpskom i latinskom nazivu', () => {
     expect(pretraziMisice('siroki ledj').map((m) => m.id)).toEqual(['latissimus'])
     expect(pretraziMisice('soleus').map((m) => m.id)).toContain('soleus')
+  })
+})
+
+describe('učenje mišića', () => {
+  it('svaki mišić ima opis, polazište i pripoj, a živac svi osim tetive i fascije', () => {
+    expect([...ANATOMIJA.keys()].sort()).toEqual([...MISICI.keys()].sort())
+    for (const [id, a] of ANATOMIJA) {
+      expect(a.radi, id).toMatch(/^[A-ZČĆŠĐŽ].*\.$/)
+      for (const x of [a.polazi, a.pripoj]) expect(x, id).toMatch(/^[A-ZČĆŠĐŽ].*[^.]$/)
+    }
+    expect([...ANATOMIJA].filter(([, a]) => !a.zivac).map(([id]) => id).sort()).toEqual(['ahilova_tetiva', 'iliotibijalni_trakt'])
+    // oznaka živca je zamenjena punim nazivom
+    for (const [id, a] of ANATOMIJA) if (a.zivac) expect(a.zivac.length, id).toBeGreaterThan(12)
+  })
+  it('spisak se deli po delu tela i sloju, a pretraga zna i narodni i latinski naziv', () => {
+    expect(REGIJE.reduce((n, r) => n + izdvojMisice('', r).length, 0)).toBe(MISICI.size)
+    expect([1, 2, 3].reduce((n, s) => n + izdvojMisice('', '', s).length, 0)).toBe(MISICI.size)
+    expect(izdvojMisice('kvadriceps').map((m) => m.id).sort()).toEqual(['rectus_femoris', 'vastus_intermedius', 'vastus_lateralis', 'vastus_medialis'])
+    expect(izdvojMisice('zadnja loza').map((m) => m.id)).toContain('semitendinosus')
+    expect(izdvojMisice('biceps brachii')).toHaveLength(2)
+    expect(izdvojMisice('nepostojece')).toHaveLength(0)
+  })
+  it('glave istog mišića vode jedna na drugu', () => {
+    expect(glave('deltoid_srednji').sort()).toEqual(['deltoid_prednji', 'deltoid_srednji', 'deltoid_zadnji'])
+    expect(glave('soleus')).toEqual(['soleus'])
+    expect(glave('butna_kost')).toEqual(['butna_kost'])
+  })
+  it('provera na svakom sloju ima bar deset mišića koji se tu i vide', () => {
+    const delovi: { id: string; layer: number }[] = JSON.parse(readFileSync('public/model/telo.json', 'utf8')).parts
+    for (const sloj of [1, 2, 3]) {
+      const l = atlasNatpisi(sloj)
+      expect(l.length, `sloj ${sloj}`).toBeGreaterThanOrEqual(10)
+      for (const s of l) expect(s.ids.some((id) => delovi.some((d) => d.id === id && d.layer >= sloj)), s.naslov).toBe(true)
+    }
   })
 })
 

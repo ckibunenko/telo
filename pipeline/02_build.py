@@ -21,6 +21,7 @@ import marble
 import masa
 import poza
 import dodir
+import saka
 import trbuh
 
 ap = argparse.ArgumentParser()
@@ -64,6 +65,7 @@ mus_m, mus_z = c.load_raw(args.raw, "muscle")
 ins_m, ins_z = c.load_raw(args.raw, "insertion")
 bon_m, bon_z = c.load_raw(args.raw, "bone")
 joi_m, joi_z = c.load_raw(args.raw, "joint")
+reg_m, reg_z = c.load_raw(args.raw, "region")
 MUS = {x["name"]: x for x in mus_m}
 
 PATCH = {}
@@ -268,7 +270,7 @@ def finish(it):
     # ono što se razlikuje po strani: položaj, normala i senke
     strane = list(it["poz"])
     paket = np.concatenate([np.c_[it["poz"][k], it["nor"][k], it["ao"][k]] for k in strane], axis=1)
-    if it["kind"] in ("muscle", "sheath", "white"):
+    if it["kind"] in ("muscle", "sheath", "white") or "pravac" in it:
         area = c.face_geo(V, T)[1].sum()
         ext = np.linalg.norm(V.max(0) - V.min(0))
         W = area / (2 * ext)
@@ -296,6 +298,9 @@ def finish(it):
             ref = np.median(mag[core]) if core.any() else np.median(mag)
             nu *= np.clip(mag / max(ref, 1e-9), 0.42, 2.2)
             u = it["u"]
+        elif "pravac" in it:
+            X = c.tangent(it["pravac"], N)
+            u = np.clip((V[:, 2].max() - V[:, 2]) / np.ptp(V[:, 2]), 0, 1) * 0.8 + 0.1
         elif fib == "ring":
             ctr = V.mean(0)
             X = c.tangent(np.cross(np.array([0, -1.0, 0]), V - ctr), N)
@@ -344,8 +349,9 @@ def finish(it):
         else:
             sloboda = np.maximum.reduce([S(0.42, 0.18, np.mean([a[:, 1] for a in it["ao"].values()], axis=0)), S(0.35, 0.65, it["ten"]), S(0.08, 0.02, u), S(0.92, 0.98, u)])
             ph, bad, T, tacke = c.stripes(V, T, N, X, nu, sloboda, seed=zlib.crc32(it["src"].encode()) % 1000)
-        T, paket, ten, u, edge = c.extend(T, tacke, paket, it["ten"], u, it["edge"])
-        T2, phase, paket, ten, u2, edge = c.split_corners(T, ph, paket, ten, u, edge)
+        T, paket, ten, u, edge, tez = c.extend(T, tacke, paket, it["ten"], u, it["edge"], np.c_[it["tez"], it["ao_sir"]])
+        T2, phase, paket, ten, u2, edge, tez = c.split_corners(T, ph, paket, ten, u, edge, tez)
+        it["tez"], it["ao_sir"] = tez[:, :-1], tez[:, -1]
         phase = phase - np.floor(phase.min() / (2 * np.pi)) * 2 * np.pi
     else:
         T2, ten, edge = T, it["ten"], it["edge"]
@@ -425,9 +431,9 @@ def main():
         for it in items:
             it["gid"] = ids.setdefault(it["id"] + ("#" if it["kind"] == "sheath" else ""), len(ids) + 1)
 
-        def marble_item(mid, V, T, region="mermer"):
+        def marble_item(mid, V, T, region="mermer", side="M"):
             items.append(dict(src=mid, name=mid, kind="marble", id=mid, layer=0, region=region, fib="", V=V, T=T,
-                              N=c.vnormals(V, T), ten=np.zeros(len(V)), u=None, side="M",
+                              N=c.vnormals(V, T), ten=np.zeros(len(V)), u=None, side=side,
                               gid=ids.setdefault(mid, len(ids) + 1)))
 
         if args.head:
@@ -471,6 +477,9 @@ def main():
             it["edge"] = np.exp(-((it.get("dist", np.full(len(it["V"]), 0.03)) / 0.0045) ** 2))
         trbuh.oblikuj([i for i in items if i["name"] in ABDOMEN], args.level)
         log("građa i izbočenje gotovi")
+        marble_item("saka_mermer", *saka.mreza(reg_m, reg_z, items, 18000 * args.lod, lambda V: hercules.deform(V, args.level)), region="šaka", side="L")
+        items[-1].update(ten=np.ones(len(items[-1]["V"])), edge=np.zeros(len(items[-1]["V"])))
+        log("vajana šaka:", len(items[-1]["T"]), "trouglova")
         if args.proba:
             import pickle
             k = ("V", "T", "side", "kind", "region", "id", "name", "layer")
@@ -482,14 +491,26 @@ def main():
             grp = [i for i in items if i["side"] == side and i["kind"] != "marble"]
             seg, W = pz.tezine_delova(grp)
             n = np.cumsum([0] + [len(i["V"]) for i in grp])
-            for i in grp:
-                i["poz"] = {}
+            Wk = pz.tezine_kretanja(grp, W)
+            sir = pz.rasiren(grp, Wk)
+            for i, a, b in zip(grp, n, n[1:]):
+                i["poz"], i["sir"] = {}, sir[a:b]
+                i["tez"] = np.zeros((b - a, len(pz.seg)), np.float32)
+                i["tez"][:, [pz.seg.index(s) for s in seg]] = Wk[a:b]
+                if i["region"] == "podlaktica":
+                    i["tez_stav"] = np.zeros_like(i["tez"])
+                    i["tez_stav"][:, [pz.seg.index(s) for s in seg]] = W[a:b]
             for k in keys:
                 Q = pz.primeni(np.concatenate([i.get("strane", {}).get(k, i["V"]) for i in grp]), k, (seg, W))
                 for i, a, b in zip(grp, n, n[1:]):
                     i["poz"][k] = Q[a:b]
         for i in items:
-            if i["kind"] == "marble":
+            if i["id"] == "saka_mermer":
+                Wk, Ws = (saka.tezine(i["V"], i["T"], pz, items, t) for t in ("tez", "tez_stav"))
+                i["pravac"] = saka.pravac(i["V"], i["T"], pz)
+                i["poz"] = {k: pz.primeni(i["V"], k, (pz.seg, Ws)) for k in "LD"}
+                i["tez"], i["sir"] = Wk, pz.rasiren([i], Wk)
+            elif i["kind"] == "marble":
                 i["poz"] = {"M": poza.ap(pz.M["M"]["glava"], i["V"]) if i["id"] == "glava_mermer" else i["V"]}
         for k in "LD":  # ruka koja visi naleže na bok i butinu
             pre, posle = dodir.razdvoji(items, k, c.averager)
@@ -499,6 +520,10 @@ def main():
         for i in items:  # postolje se vraća na staro mesto
             i["poz"] = {k: P + [0, 0, -hercules.TLO * args.level] for k, P in i["poz"].items()}
             i["nor"] = {k: c.vnormals(P, i["T"]) for k, P in i["poz"].items()}
+        for i in items:
+            if i["kind"] == "marble" and "tez" not in i:  # glava prati glavu, ostalo karlicu
+                i["tez"] = np.zeros((len(i["V"]), len(pz.seg)), np.float32)
+                i["tez"][:, pz.seg.index("glava" if i["id"] == "glava_mermer" else "karlica")] = 1
         log("stav gotov, savijena kolena (L, D):", *(round(k) for k in pz.koleno.values()))
         if args.proba:
             vide = items
@@ -510,18 +535,38 @@ def main():
         def scene(pred):
             return c.Occluder(*world_mesh([i for i in items if pred(i)]))
 
+        def scena_sir(pred):  # raširene ruke i noge: senka za kretanje, ista za obe strane
+            V, T, n = [], [], 0
+            for i in items:
+                if "sir" in i and pred(i):
+                    for s in (1, -1) if i["side"] == "L" else (1,):
+                        V.append(i["sir"] * [s, 1, 1])
+                        T.append((i["T"] if s > 0 else i["T"][:, ::-1]) + n)
+                        n += len(i["sir"])
+            return c.Occluder(np.concatenate(V), np.concatenate(T))
+
         isbone = lambda i: i["kind"] in ("kost", "hrskavica", "veza")
+        sm = lambda i: i["id"] == "saka_mermer"  # vidi se samo u vežbama, umesto odvojenih kostiju i tetiva šake
         rank = lambda i: 4 if isbone(i) else 1 if i["kind"] == "marble" else i["layer"]
         stoji = lambda i: i["region"] == "postolje"
         lice = lambda i: i["region"] == "glava" or i["id"] in ("lobanja", "donja_vilica", "zubi")
-        occ = {1: scene(lambda i: not lice(i)), 2: scene(lambda i: rank(i) >= 2 or stoji(i) or lice(i)),
+        occ = {1: scene(lambda i: not lice(i) and not sm(i)), 2: scene(lambda i: rank(i) >= 2 or stoji(i) or lice(i)),
                3: scene(lambda i: rank(i) >= 3 or stoji(i)), 4: scene(lambda i: isbone(i) or stoji(i))}
+        vz = lambda i: i["id"] == "vezica_rucja"  # u vežbama se ne vidi
+        occ_sir = {0: scena_sir(lambda i: not lice(i) and not vz(i)), 1: scena_sir(lambda i: not lice(i) and not sm(i) and not vz(i)), 2: scena_sir(lambda i: rank(i) >= 2), 3: scena_sir(lambda i: rank(i) >= 3), 4: scena_sir(isbone)}
         for it in items:
             M = c.averager(it["T"], len(it["V"]))
             it["ao"] = {}
+            it["ao_sir"] = np.ones(len(it["V"]))
+            if "sir" in it:
+                a = occ_sir[0 if sm(it) else 1 if rank(it) == 1 and not lice(it) else max(2, rank(it))].ao(it["sir"], c.vnormals(it["sir"], it["T"]), rays=args.rays)
+                it["ao_sir"] = 0.5 * a + 0.5 * (M @ a)
             for k in it["poz"]:
                 s = np.array([-1 if k == "D" else 1, 1, 1])
                 P, N = it["poz"][k] * s, it["nor"][k] * s
+                if sm(it):  # u osnovnom stavu se ne vidi, pa mu ništa ne baca senku
+                    it["ao"][k] = np.ones((len(P), 2))
+                    continue
                 full = occ[1].ao(P, N, rays=args.rays)
                 own = full if rank(it) == 1 and not lice(it) and not stoji(it) else occ[4 if stoji(it) else max(2, rank(it))].ao(P, N, rays=args.rays)
                 a = np.c_[full, own]
@@ -530,6 +575,13 @@ def main():
                     if it["kind"] == "white":  # bela linija leži u žlebu, ali ostaje svetla
                         it["ao"][k] = 0.20 + 0.55 * it["ao"][k]
                     it["ao"][k] *= it["senka"][k][:, None]
+            if "senka" in it:
+                if it["kind"] == "white":
+                    it["ao_sir"] = 0.20 + 0.55 * it["ao_sir"]
+                it["ao_sir"] = it["ao_sir"] * np.mean(list(it["senka"].values()), 0)
+        for it in items:
+            if sm(it):
+                saka.spoji_ton(it, items, pz)
         log("senke gotove")
         items = pool.map(finish, items, chunksize=2)
         items.sort(key=lambda a: (a["kind"], a["layer"], a["src"]))
@@ -565,6 +617,10 @@ def main():
         # leva i desna strana dele vlakna, broj dela i trouglove
         zajedno = dict(uv=put(np.concatenate(UV).astype(np.float32)), gid=put(np.concatenate(G).astype(np.float32)),
                        index=put(np.concatenate(T).astype(np.uint32)))
+        kosti, tezine = poza.cetiri(np.concatenate([i["tez"] for i in its]))
+        # četvrti bajt četvrte težine se vraća iz zbira, pa tu stoji senka raširenog stava
+        tezine[:, 3] = (np.clip(np.concatenate([i["ao_sir"] for i in its]), 0, 1) * 255).round()
+        zajedno.update(kosti=put(kosti), tezine=put(tezine))
         for k in "LD" if side == "L" else "M":
             C = np.concatenate([np.c_[i["ten"], i["ao"][k][:, 0], i["edge"], i["ao"][k][:, 1]] for i in its])
             spec.append(dict(name=f"sloj{rk}_{k}", layer=rk, side=k, verts=vo, tris=int(sum(len(t) for t in T)),
@@ -584,23 +640,23 @@ def main():
             sr, la = WHITE[it["name"]][1:]
             region = "vezivo"
         elif it["kind"] == "marble":
-            sr, la = {"glava_mermer": ("Glava Herkula Farnese", ""), "postolje": ("Postolje", "")}.get(it["id"], ("Smokvin list", ""))
+            sr, la = {"glava_mermer": ("Glava Herkula Farnese", ""), "postolje": ("Postolje", ""), "saka_mermer": ("Šaka", "")}.get(it["id"], ("Smokvin list", ""))
             region = it["region"]
         else:
             sr, la, _ = names[it["id"]]
             region = "skelet"
-        p = parts.setdefault(it["gid"], dict(gid=it["gid"], id="rectus_abdominis" if it["kind"] == "sheath" else it["id"], sr=sr, la=la, region=region, kind=it["kind"],
+        p = parts.setdefault(it["gid"], dict(gid=it["gid"], id="rectus_abdominis" if it["kind"] == "sheath" else it["id"], sr=sr, la=la, region=region, kind="white" if it["id"] == "saka_mermer" else it["kind"],
                                              layer=9, sides="", pts={}))
         p["layer"] = min(p["layer"], 4 if region == "skelet" else it["layer"])
         if it["side"] not in p["sides"]:
             p["sides"] += it["side"]
         for k in it["poz"]:
             s = np.array([-1 if k == "D" else 1, 1, 1])
-            p["pts"].setdefault(k, []).append((it["poz"][k] * s, it["nor"][k] * s, it["ao"][k], it["edge"], it["ten"]))
+            p["pts"].setdefault(k, []).append((it["poz"][k] * s, it["nor"][k] * s, it["ao"][k], it["edge"], it["ten"], *poza.cetiri(it["tez"])))
     for p in parts.values():
         p["anchors"], lo, hi = [], np.full(3, np.inf), np.full(3, -np.inf)
         for strana, pts in p.pop("pts").items():
-            V, N, ao, edge, ten = (np.concatenate([q[k] for q in pts]) for k in range(5))
+            V, N, ao, edge, ten, kosti, tezine = (np.concatenate([q[k] for q in pts]) for k in range(7))
             lo, hi = np.minimum(lo, V.min(0)), np.maximum(hi, V.max(0))
             vis = ao[:, 0] if p["layer"] == 1 else ao[:, 1]
             # sredina vidljivog dela: tačka okružena vidljivim temenima
@@ -619,12 +675,21 @@ def main():
                 if s[k] <= dens.max() * 0.03:
                     break
                 P, Q = V[cand[k]], N[cand[k]]
-                p["anchors"].append([round(float(x), 4) for x in (P[0], P[2], -P[1], Q[0], Q[2], -Q[1])] + [dict(L=1, D=-1, M=0)[strana]])
+                p["anchors"].append([round(float(x), 4) for x in (P[0], P[2], -P[1], Q[0], Q[2], -Q[1])] + [dict(L=1, D=-1, M=0)[strana]]
+                                    + (kosti[cand[k]] + (len(pz.seg) - len(pz.mid)) * ((strana == "D") & (kosti[cand[k]] >= len(pz.mid)))).tolist() + tezine[cand[k]].tolist())
                 dd = np.minimum(dd, np.linalg.norm(V[cand] - P, axis=1))
         p["kindCode"] = KIND[p["kind"]]
         p["box"] = [[round(float(x), 4) for x in (lo[0], lo[2], -hi[1])], [round(float(x), 4) for x in (hi[0], hi[2], -lo[1])]]
     (out / "model.bin").write_bytes(b"".join(blob))
-    json.dump(dict(phaseMax=pmax, meshes=spec, parts=sorted(parts.values(), key=lambda p: p["gid"])),
+    gore = np.array([0, 0, -hercules.TLO * args.level])
+    osa = lambda a: [round(float(x), 5) for x in (a[0], a[2], -a[1])]
+    Z = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1.0]])
+    mat = lambda M: [round(float(x), 6) for x in (Z @ poza.about(np.zeros(3), np.eye(3), gore) @ M @ Z.T).ravel()]
+    kostur = dict(kosti=pz.seg, sredina=len(pz.mid), zglobovi={k: osa(v) for k, v in pz.zglobovi.items()},
+                  stav=dict(M=[mat(pz.M["M"][s]) for s in pz.mid],
+                            L=[mat(pz.M["L"][s]) for s in pz.seg[len(pz.mid):]],
+                            D=[mat(poza.MIR @ pz.M["D"][s] @ poza.MIR) for s in pz.seg[len(pz.mid):]]))
+    json.dump(dict(phaseMax=pmax, kostur=kostur, meshes=spec, parts=sorted(parts.values(), key=lambda p: p["gid"])),
               open(out / "model.json", "w"), ensure_ascii=False)
     for s in spec:
         log(s["name"], s["verts"], "temena", s["tris"], "trouglova")

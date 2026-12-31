@@ -84,6 +84,16 @@ export function pretraziMisice(upit: string, najvise = 5): Misic[] {
   return [...MISICI.values()].filter((m) => reci.every((r) => uprosti(`${m.sr} ${m.la}`).includes(r))).slice(0, najvise)
 }
 
+export const REGIJE = [...new Set([...MISICI.values()].map((m) => m.regija))]
+
+/** spisak za učenje: naziv, latinski naziv, deo tela i ime celine kojoj mišić pripada */
+export function izdvojMisice(upit: string, regija = '', sloj = 0): Misic[] {
+  const reci = koreni(upit)
+  return [...MISICI.values()].filter(
+    (m) => (!regija || m.regija === regija) && (!sloj || m.sloj === sloj) && reci.every((r) => traziMisic.get(m.id)!.includes(r)),
+  )
+}
+
 const PORODICE = new Map<string, string[]>()
 for (const m of MISICI.values()) {
   const ime = m.sr.split(', ')[0]
@@ -103,6 +113,12 @@ const SKUPOVI = new Map<string, string[]>([
   ['Pregibači prstiju', ['flexor_digitorum_superficialis', 'flexor_digitorum_profundus', 'flexor_pollicis_longus']],
   ['Lišnjačni mišići', ['fibularis_longus', 'fibularis_brevis', 'fibularis_tertius']],
 ])
+const traziMisic = new Map([...MISICI.values()].map((m) => {
+  const celine = [...SKUPOVI].filter(([, l]) => l.includes(m.id)).map(([ime]) => ime)
+  return [m.id, uprosti([m.sr, m.la, m.regija, ...celine, celine[0] === 'Četvoroglavi mišić buta' ? 'kvadriceps' : ''].join(' '))]
+}))
+/** sve glave istog mišića, i on sam */
+export const glave = (id: string) => (MISICI.has(id) ? PORODICE.get(sam(id)[0])! : [id])
 const nabroj = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} i ${l.at(-1)}`)
 const sam = (id: string) => MISICI.get(id)!.sr.split(', ')
 const kratko = (id: string) => {
