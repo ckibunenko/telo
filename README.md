@@ -56,7 +56,7 @@ f.pusti(true)
 
 ## Izmena 3D modela
 
-`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, punoća mišića u `pipeline/masa.py`, stav u `pipeline/poza.py`, trbušni zid u `pipeline/trbuh.py`, naleganje ruku na telo u `pipeline/dodir.py`, vajana šaka koja drži teg u `pipeline/saka.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
+`scripts/model.sh` pravi oba modela iz `izvor/`. Prvi put preuzima izvorni atlas i sken glave (106 MB). Potrebni su Blender i Python, vidi početak skripte. Građa tela je u `pipeline/hercules.py`, punoća mišića u `pipeline/masa.py`, stav u `pipeline/poza.py`, trbušni zid u `pipeline/trbuh.py`, veza duž kičme u `pipeline/hrbat.py`, naleganje ruku na telo u `pipeline/dodir.py`, vajana šaka koja drži teg u `pipeline/saka.py`, a nazivi, slojevi i pravci vlakana u `data/misici.txt`.
 
 ## Poreklo i licence
 

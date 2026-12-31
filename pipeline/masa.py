@@ -107,7 +107,7 @@ def napuni(items, averager, vnormals, pool=None):
         z = zone[id(it)]
         # u bočnom vratu i iznad pete spolja se vide i dublji slojevi
         vrat = it["layer"] == 2 and it["region"] in ("vrat", "leđa") and it["V"][:, 2].max() > 1.44
-        peta = it["layer"] in (2, 3) and it["region"] == "potkolenica"
+        peta = it["layer"] in (2, 3) and it["region"] == "potkolenica" and it["id"] != "plantaris"
         if z is None or (it["layer"] != 1 and not vrat and not peta) or it["kind"] not in ("muscle", "sheath", "white"):
             continue
         f, lo = polja[z]

@@ -24,6 +24,8 @@ export interface Deo {
   kind: string
   kindCode: number
   layer: number
+  /** površinski, ali leži ispod drugih: vidi se i kad se skine prvi sloj */
+  iSrednji?: boolean
   sides: string
   anchors: number[][]
   box: number[][]
@@ -53,7 +55,7 @@ export interface Margine {
 
 const N = 256
 /** kosti koje na površini vire samo uz ivice: bleđe, da ne odvlače pažnju od mišića */
-const BLEDE = new Set(['karlicna_kost', 'lopatica', 'rebra', 'krsna_kost', 'grudni_prsljenovi', 'slabinski_prsljenovi', 'butna_kost'])
+const BLEDE = new Set(['lopatica', 'rebra', 'grudni_prsljenovi', 'slabinski_prsljenovi', 'butna_kost'])
 /** vajana šaka: vidi se samo u vežbama i nije mišić koji se bira */
 export const SAKA = 'saka_mermer'
 /** površinski mišići bez pokrova: kad se zgrče, vidno se zaoble; ostali bi probili fasciju ili tetivu preko sebe */
@@ -349,7 +351,7 @@ export class Figura {
       const lice = d.region === 'glava' || d.region === 'grlo' || LOBANJA.has(d.id)
       this.cilj[i + 2] = lice
         ? this.sloj > 1 && (kost || Math.max(2, d.layer) >= this.sloj) ? 1 : 0
-        : kost || d.layer >= this.sloj ? 1 : 0
+        : kost || d.layer >= this.sloj || (this.sloj === 2 && d.iSrednji) ? 1 : 0
       this.cilj[i + 3] = ima ? (misic && a > 0 ? Math.max(0, 0.62 - a) * 0.95 : kost && this.sloj > 1 ? 0.15 : d.kindCode === 2 ? 0.75 : 1) : 0
       if (d.id === SAKA) {
         this.cilj[i + 2] = pune ? 1 : 0
@@ -874,14 +876,15 @@ export class Figura {
   private sve(m: THREE.Material, cilj = false) {
     for (const [sloj, grupe] of this.slojevi)
       for (const g of grupe) {
-        g.visible = sloj >= 4 || sloj === 0 || sloj >= this.sloj || (!cilj && this.uPrelazu(sloj))
+        g.visible = sloj >= 4 || sloj === 0 || sloj >= this.sloj || this.uPrelazu(sloj, cilj)
         for (const c of g.children) (c as THREE.Mesh).material = m
       }
     if (this.vezba) for (const c of this.vezba.oprema.grupa.children) (c as THREE.Mesh).material = m === this.mat ? this.matOprema : this.matOpremaId
   }
 
-  private uPrelazu(sloj: number) {
-    return this.delovi.some((d) => d.layer === sloj && Math.max(this.stanje[d.gid * 4 + 2], this.cilj[d.gid * 4 + 2]) > 0.02)
+  /** ima li u skinutom sloju nečeg što se (još) vidi */
+  private uPrelazu(sloj: number, cilj: boolean) {
+    return this.delovi.some((d) => d.layer === sloj && Math.max(cilj ? 0 : this.stanje[d.gid * 4 + 2], this.cilj[d.gid * 4 + 2]) > 0.02)
   }
 
   private crtaj(kamera: THREE.PerspectiveCamera = this.kamera, boja = this.rtBoja, id = this.rtId, cilj: THREE.WebGLRenderTarget | null = null) {

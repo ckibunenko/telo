@@ -158,7 +158,7 @@ Iliacus muscle|iliacus|Bedreni mišić|M. iliacus|kuk|2|vec:-0.35,-0.2,-1
 Psoas major|psoas|Slabinski mišić|M. psoas major|kuk|2|axis
 
 # --- butina
-Rectus femoris muscle|rectus_femoris|Pravi butni mišić|M. rectus femoris|butina|1|axis;pen:26
+Rectus femoris muscle|rectus_femoris|Pravi butni mišić|M. rectus femoris|butina|1|axis;pen:12
 Vastus lateralis muscle|vastus_lateralis|Spoljašnji stegneni mišić|M. vastus lateralis|butina|1|axis;rot:-14
 Vastus medialis muscle|vastus_medialis|Unutrašnji stegneni mišić|M. vastus medialis|butina|1|axis;rot:20
 Vastus intermedius muscle|vastus_intermedius|Srednji stegneni mišić|M. vastus intermedius|butina|2|axis

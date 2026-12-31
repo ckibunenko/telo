@@ -151,6 +151,11 @@ void main(){
   float greben = .5 + .5 * cos(faza);
   float fino = .5 + .5 * cos(faza * 3. + n1 * 5.);
   float fino2 = .5 + .5 * cos(faza * 7. + n1 * 9.);
+  // svaki snop ima svoj potez: kreće debeo i taman od pripoja, pa se istanji ka stomaku mišića
+  float slucaj = hash1(vec3(floor(faza / 6.28318 + .5) + 40., float(vDeo), 1.7));
+  float stomak = sin(3.14159 * clamp(vVlakno.y, 0., 1.));
+  float kraj = 1. - smoothstep(.18, .92, stomak + (slucaj - .5) * .55 + (n1 - .5) * .3);
+  float bok = (.5 - .5 * sin(faza)) * vidi;            // strana snopa okrenuta od svetla
 
   // reljef snopova: normala se povija ka žlebu
   vec3 dpx = dFdx(vPos), dpy = dFdy(vPos);
@@ -160,7 +165,7 @@ void main(){
   float det = dot(dpx, r1);
   vec3 grad = sign(det) * (hx * r1 + hy * r2);
   bool vlaknast = vrsta <= 2;
-  float jacina = vlaknast ? .00075 * mix(1., .45, vBoja.r) : 0.;
+  float jacina = vlaknast ? .00105 * mix(1., .55, vBoja.r) : 0.;
   vec3 Nb = normalize(abs(det) * N - grad * jacina * 1.);
   if (!vlaknast || any(isnan(Nb))) Nb = N;
 
@@ -174,16 +179,20 @@ void main(){
   float ton = mix(forma, snop, .75) * mix(.34, 1., ao);
   ton *= 1. - .66 * rub;
   ton *= 1. - .50 * vBoja.b * (vlaknast ? 1. : .2);
+  float mirno = vrsta == 1 ? mix(.35, 1., st.r) : 1.;   // ovojnica trbuha ostaje svetla dok mišić ne radi
+  if (vlaknast) ton *= (1. - .24 * kraj * mirno) * (1. - .16 * bok * mirno);
 
   // ---- potezi: u senci deblji i gušći, na svetlu tanki
   float prekid = smoothstep(.18, .62, fbm(vObj * 38. + 3.1));
   float sir = mix(.40, .085, smoothstep(.16, .88, ton)) * mix(.60, 1.15, prekid);
   float aa = max(fwidth(greben), .02);
+  if (vlaknast) sir = sir * mix(.62, 1., kraj * mirno) + .045 * kraj * mix(.4, 1.4, slucaj);
   if (vrsta == 1) sir *= mix(.62, 1., st.r);           // ovojnica: tanke niti, oblik nose pločice
   float zleb = (1. - smoothstep(sir - aa, sir + aa + .10, greben)) * vidi;
-  float finL = (1. - smoothstep(.10, .10 + max(fwidth(fino), .12) + .22, fino)) * vidiF * mix(.55, .18, ton);
-  float finS = (1. - smoothstep(.05, .45, fino2)) * vidiF * .22;
-  float sjaj = pow(clamp(greben, 0., 1.), 3.) * vidi;
+  float finL = (1. - smoothstep(.10, .10 + max(fwidth(fino), .12) + .22, fino)) * vidiF * mix(.66, .20, ton) * mix(.55, 1.5, kraj);
+  float finS = (1. - smoothstep(.05, .45, fino2)) * vidiF * .26 * mix(.6, 1.5, kraj);
+  float sjaj = pow(clamp(greben, 0., 1.), 3.) * vidi * mix(1.25, .45, kraj);
+  float krem = pow(clamp(greben, 0., 1.), 5.) * vidi * (1. - kraj) * smoothstep(.30, .80, ton) * (1. - .5 * fino2 * vidiF);
 
   // ---- tetiva ulazi u mišić u resicama, prateći snopove
   float resa = (greben - .5) * .34 + (fino - .5) * .22 + (vnoise(vObj * 95.) - .5) * .42 + (n1 - .5) * .35;
@@ -194,13 +203,14 @@ void main(){
   if (vrsta <= 2) {
     float t = clamp(ton * .92 + sjaj * mix(.05, .24, smoothstep(.25, .8, ton)) - .06, 0., 1.);
     // crveno: tamna senka, topla sredina, ružičasto svetlo
-    vec3 cr = ramp(S(vec3(38,13,18)), S(vec3(112,37,37)), S(vec3(184,82,70)), S(vec3(246,212,194)), t);
+    vec3 cr = ramp(S(vec3(38,13,18)), S(vec3(112,37,37)), S(vec3(184,82,70)), S(vec3(250,222,204)), t);
     // jača aktivacija -> zasićenije; slabija uloga -> bleđe
     float uloga = vr.g;
     vec3 slabo = ramp(S(vec3(70,44,42)), S(vec3(158,106,96)), S(vec3(214,162,146)), S(vec3(248,226,214)), t);
     vec3 jako  = ramp(S(vec3(52,8,12)), S(vec3(146,28,28)), S(vec3(212,72,58)), S(vec3(252,204,184)), t);
     cr = mix(slabo, cr, smoothstep(0., .5, uloga));
     cr = mix(cr, jako, smoothstep(.55, 1., uloga) * st.r);
+    cr = mix(cr, S(vec3(255,228,206)), krem * mix(.42, .30, smoothstep(.0, .5, uloga) * (1. - st.r)));   // svetli hrbat snopa
     // ovojnica trbušnjaka: maslinasto-siva kao aponeuroza, crveni se kad mišić radi
     vec3 siv = ramp(S(vec3(34,38,38)), S(vec3(98,103,97)), S(vec3(178,179,162)), S(vec3(247,245,234)), clamp((t - .46) * 1.26 + .47, 0., 1.));
     vec3 mis = vrsta == 1 ? mix(siv, cr, st.r) : cr;
@@ -237,15 +247,19 @@ void main(){
 
   if (mermer > .001) {
     // mermer crtan olovkom: bela površina, plavičasto senčenje, ukoso šrafiranje
-    float mt = mix(forma, snop, vrsta == 6 ? 1. : .30) * mix(.42, 1., ao) * (1. - .45 * rub);
-    if (vlaknast) mt *= 1. - .30 * vBoja.b;
+    float mt = mix(forma, snop, vrsta == 6 ? 1. : .60) * mix(.42, 1., ao) * (1. - .45 * rub);
+    if (vlaknast) mt *= (1. - .30 * vBoja.b) * (1. - .34 * kraj) * (1. - .20 * bok);
     float zrno = fbm(vObj * vec3(230., 90., 230.));
     mt += (zrno - .5) * .10;
     vec3 M = ramp(S(vec3(88,104,114)), S(vec3(158,174,182)), S(vec3(216,224,227)), S(vec3(252,252,250)), mt * 1.10 - .035);
     vec2 sc = gl_FragCoord.xy;
     float hs = .5 + .5 * sin((sc.x * .62 + sc.y * .78) * .95 + zrno * 5.);
     M *= 1. - .16 * (1. - smoothstep(.30, .72, mt)) * smoothstep(.45, .95, hs);
-    if (vlaknast) M = mix(M, S(vec3(128,148,158)), (zleb * .34 + finL * .22));
+    if (vlaknast) {
+      M = mix(M, S(vec3(253,253,250)), krem * .35);
+      float grafit = zleb * mix(.44, .88, max(kraj, 1. - smoothstep(.35, .8, mt))) + finL * .55 + finS * .40;
+      M = mix(M, S(vec3(50,61,76)), clamp(grafit, 0., .86) * (vrsta == 1 ? .72 : 1.));
+    }
     boja = mix(boja, M, mermer);
   }
 

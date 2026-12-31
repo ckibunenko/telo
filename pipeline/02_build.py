@@ -17,6 +17,7 @@ from scipy.spatial import cKDTree
 
 import common as c
 import hercules
+import hrbat
 import marble
 import masa
 import poza
@@ -50,8 +51,13 @@ WHITE = {
     "Inferior extensor retinaculum of ankle": ("vezica_skocnog", "Držači tetiva skočnog zgloba", "Retinacula tarsi"),
     "Flexor retinaculum of ankle": ("vezica_skocnog", "Držači tetiva skočnog zgloba", "Retinacula tarsi"),
     "Superior fibular retinaculum": ("vezica_skocnog", "Držači tetiva skočnog zgloba", "Retinacula tarsi"),
+    "Supraspinous ligament": ("nadtrna_veza", "Nadtrna veza", "Lig. supraspinale"),
     "Plantar aponeurosis": ("tabanska_aponeuroza", "Tabanska aponeuroza", "Aponeurosis plantaris"),
 }
+# površinski mišići koji leže ispod drugih: vide se i kad se skine prvi sloj
+I_SREDNJI = {"soleus", "brachialis", "triceps_unutrasnja", "infraspinatus", "teres_minor", "teres_major", "serratus", "gluteus_medius",
+             "semimembranosus", "biceps_femoris_kratka", "vastus_lateralis", "vastus_medialis", "adductor_longus", "adductor_magnus", "pectineus",
+             "flexor_digitorum_superficialis"}
 PARENT_END = {  # zajednički pripoji više glava
     r"part of deltoid": "Deltoid muscle",
     r"pectoralis major": "Pectoralis major muscle",
@@ -182,6 +188,9 @@ def prep_muscle(job):
     V, T = c.remesh(V0, T0, size_h(area, k), max_tris=int(17000 * args.lod), smooth=14 if big else 4)
     if row["layer"] == 1 and row["region"] != "glava":
         V = c.izgladi_zareze(V, T)
+    if row["layer"] < 3 and row["region"] != "glava":
+        V, T = c.skupi_sitne(V, T)
+        V = c.popuni_prevoje(V, T)
     if "pectoralis major" in name:  # grudni mišići se gotovo dodiruju na grudnoj kosti
         V[:, 0] -= 0.0095 * np.exp(-((np.maximum(V[:, 0] - 0.012, 0) / 0.035) ** 2)) * hercules.smooth(1.205, 1.25, V[:, 2])
     d, i = cKDTree(V0).query(V, k=6)
@@ -247,6 +256,11 @@ def prep_bone(job):
 
 def prep_white(job):
     name, key = job
+    if name == "Supraspinous ligament":
+        sirove = [MUS[k + ".l"]["i"] for k in TAB if "trapezius" in k or k.startswith("Latissimus")]
+        V, T = hrbat.traka([(mus_z[f"v{i}"].astype(float), mus_z[f"t{i}"].astype(np.int64)) for i in sirove], args.lod)
+        return [dict(src=name, name=name, kind="white", id=WHITE[name][0], layer=1, region="leđa", fib="vec:0,0,1", V=V, T=T,
+                     ten=np.ones(len(V)), u=None, side="M")]
     m = MUS[key]
     V0, T0 = mus_z[f"v{m['i']}"].astype(float), mus_z[f"t{m['i']}"].astype(np.int64)
     V, T = c.remesh(V0, T0, size_h(c.face_geo(V0, T0)[1].sum(), 1.2), min_tris=200)
@@ -279,7 +293,10 @@ def finish(it):
             lam = float(np.clip(lam * 0.6, 0.0024, 0.005))
         nu = np.full(len(V), 2 * np.pi / lam)
         fib = it["fib"]
-        if it["u"] is not None:
+        if it["u"] is not None and fib.startswith("axis"):
+            X, u, obim = c.duz_misica(V, T, N, it["u"])
+            nu *= np.clip(np.median(obim) / np.maximum(obim, 1e-3), 0.85, 2.6)  # isti broj snopova celom dužinom
+        elif it["u"] is not None:
             g, A = c.face_gradient(V, T, it["u"])
             # gustina prati jačinu gradijenta: broj vlakana je isti celom dužinom mišića, pa se ne prekidaju
             G = np.zeros_like(V)
@@ -473,9 +490,12 @@ def main():
                 for _ in range(2):
                     h = 0.5 * h + 0.5 * (M @ h)
                 it["V"] = it["V"] + it["N"] * h[:, None]
+                if it["kind"] == "muscle" and it["layer"] < 3 and it["region"] != "glava":  # punjenje ume da napravi nove prevoje
+                    it["V"] = c.popuni_prevoje(it["V"], it["T"], 0.004)
                 it["N"] = c.vnormals(it["V"], it["T"])
             it["edge"] = np.exp(-((it.get("dist", np.full(len(it["V"]), 0.03)) / 0.0045) ** 2))
         trbuh.oblikuj([i for i in items if i["name"] in ABDOMEN], args.level)
+        hrbat.nasloni(next(i for i in items if i["id"] == "nadtrna_veza"), [i for i in items if i["id"].startswith("trapez_") or i["id"] == "latissimus"])
         log("građa i izbočenje gotovi")
         marble_item("saka_mermer", *saka.mreza(reg_m, reg_z, items, 18000 * args.lod, lambda V: hercules.deform(V, args.level)), region="šaka", side="L")
         items[-1].update(ten=np.ones(len(items[-1]["V"])), edge=np.zeros(len(items[-1]["V"])))
@@ -550,7 +570,7 @@ def main():
         rank = lambda i: 4 if isbone(i) else 1 if i["kind"] == "marble" else i["layer"]
         stoji = lambda i: i["region"] == "postolje"
         lice = lambda i: i["region"] == "glava" or i["id"] in ("lobanja", "donja_vilica", "zubi")
-        occ = {1: scene(lambda i: not lice(i) and not sm(i)), 2: scene(lambda i: rank(i) >= 2 or stoji(i) or lice(i)),
+        occ = {1: scene(lambda i: not lice(i) and not sm(i)), 2: scene(lambda i: rank(i) >= 2 or stoji(i) or lice(i) or i["id"] in I_SREDNJI),
                3: scene(lambda i: rank(i) >= 3 or stoji(i)), 4: scene(lambda i: isbone(i) or stoji(i))}
         vz = lambda i: i["id"] == "vezica_rucja"  # u vežbama se ne vidi
         occ_sir = {0: scena_sir(lambda i: not lice(i) and not vz(i)), 1: scena_sir(lambda i: not lice(i) and not sm(i) and not vz(i)), 2: scena_sir(lambda i: rank(i) >= 2), 3: scena_sir(lambda i: rank(i) >= 3), 4: scena_sir(isbone)}
@@ -568,7 +588,7 @@ def main():
                     it["ao"][k] = np.ones((len(P), 2))
                     continue
                 full = occ[1].ao(P, N, rays=args.rays)
-                own = full if rank(it) == 1 and not lice(it) and not stoji(it) else occ[4 if stoji(it) else max(2, rank(it))].ao(P, N, rays=args.rays)
+                own = full if rank(it) == 1 and not lice(it) and not stoji(it) and it["id"] not in I_SREDNJI else occ[4 if stoji(it) else max(2, rank(it))].ao(P, N, rays=args.rays)
                 a = np.c_[full, own]
                 it["ao"][k] = 0.5 * a + 0.5 * (M @ a)
                 if "senka" in it:
@@ -679,6 +699,8 @@ def main():
                                     + (kosti[cand[k]] + (len(pz.seg) - len(pz.mid)) * ((strana == "D") & (kosti[cand[k]] >= len(pz.mid)))).tolist() + tezine[cand[k]].tolist())
                 dd = np.minimum(dd, np.linalg.norm(V[cand] - P, axis=1))
         p["kindCode"] = KIND[p["kind"]]
+        if p["id"] in I_SREDNJI and p["layer"] == 1:
+            p["iSrednji"] = True
         p["box"] = [[round(float(x), 4) for x in (lo[0], lo[2], -hi[1])], [round(float(x), 4) for x in (hi[0], hi[2], -lo[1])]]
     (out / "model.bin").write_bytes(b"".join(blob))
     gore = np.array([0, 0, -hercules.TLO * args.level])

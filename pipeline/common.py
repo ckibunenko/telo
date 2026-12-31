@@ -273,6 +273,47 @@ def vertex_field(V, T, F, A, N, it=6):
     return X
 
 
+def duz_misica(V, T, N, u, preseka=36):
+    """Pravac vlakana izduženog mišića: prati njegovu srednju liniju.
+
+    Gradijent skalara u se kod širokih mišića lepezasto širi iz dva mala kraja, pa bi vlakna išla ukoso.
+    Zato se od u uzima samo redosled preseka; kroz njihova težišta ide glatka linija, a vlakna njen pravac.
+    Vraća (pravac po temenu, položaj 0-1 duž mišića, obim preseka po temenu)."""
+    m = lumped_mass(V, T)
+    c0 = (V * m[:, None]).sum(0) / m.sum()
+    _, _, os = np.linalg.svd((V - c0) * np.sqrt(m)[:, None], full_matrices=False)
+    p = (V - c0) @ os[0]
+    if np.corrcoef(p, u)[0, 1] < 0:
+        p = -p
+    # prav mišić: preseci upravni na najdužu osu; savijen: po skalaru u
+    s = p if abs(np.corrcoef(p, u)[0, 1]) > 0.88 else u
+    for _ in range(4):
+        s = (s - np.quantile(s, 0.004)) / np.ptp(np.quantile(s, [0.004, 0.996]))
+        sred = np.linspace(0, 1, preseka)
+        K = np.exp(-0.5 * ((np.clip(s, 0, 1)[None] - sred[:, None]) / 0.055) ** 2) * m
+        C = (K @ V) / K.sum(1)[:, None]
+        # jezgro na krajevima vuče težište ka unutra: linija se produži do kraja mišića
+        d = np.gradient(C, axis=0)
+        for q in range(3):
+            d[1:-1] = 0.25 * d[:-2] + 0.5 * d[1:-1] + 0.25 * d[2:]
+        t = d / np.linalg.norm(d, axis=1)[:, None]
+        luk = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
+        i = np.clip(np.searchsorted(sred, np.clip(s, 0, 1)), 1, preseka - 1)
+        f = np.clip((np.clip(s, 0, 1) - sred[i - 1]) / (sred[i] - sred[i - 1]), 0, 1)[:, None]
+        Cv, tv = C[i - 1] * (1 - f) + C[i] * f, t[i - 1] * (1 - f) + t[i] * f
+        tv /= np.linalg.norm(tv, axis=1)[:, None]
+        s = luk[i - 1] * (1 - f[:, 0]) + luk[i] * f[:, 0] + ((V - Cv) * tv).sum(1)
+    s = np.clip((s - np.quantile(s, 0.004)) / np.ptp(np.quantile(s, [0.004, 0.996])), 0, 1)
+    P = tv - (tv * N).sum(1, keepdims=True) * N  # na zaravnjenom kraju pravac nije određen: tu odlučuju susedi
+    M = averager(T, len(V))
+    for _ in range(10):
+        P = 0.5 * P + 0.5 * (M @ P)
+        P -= (P * N).sum(1, keepdims=True) * N
+    A = np.array([(m * (np.abs(s - q) < 0.03)).sum() for q in np.linspace(0, 1, 41)])
+    A = np.convolve(np.pad(A / A.max(), 2, "edge"), np.ones(5) / 5, "valid")
+    return tangent(P, N), s, np.interp(s, np.linspace(0, 1, 41), A)
+
+
 def tangent(X, N):
     X = X - (X * N).sum(1, keepdims=True) * N
     return X / np.maximum(np.linalg.norm(X, axis=1), 1e-12)[:, None]
@@ -347,7 +388,7 @@ def stripes(V, T, N, X, nu, sloboda, seed=1, it=7):
             T2 += [(v[i], v[j], q + j), (v[i], q + j, q + i)]
             ph2 += [(p[k], p[k + 1], p[k + 1]), (p[k], p[k + 1], p[k])]
         T2.append((q, q + 1, q + 2))
-        ph2.append((p[0], p[1], p[2]))
+        ph2.append((2 * np.pi * round(p[1] / (2 * np.pi)) + np.pi / 2,) * 3)  # jezgro ima srednji ton
     if len(bad):
         ok = (sing == 0) | skrivene
         T, ph = np.r_[T[ok], np.array(T2)], np.r_[ph[ok], np.array(ph2)]
@@ -455,3 +496,73 @@ def izgladi_zareze(V, T, najvise=0.002):
     D = Q - V
     d = np.linalg.norm(D, axis=1)
     return V + D * np.minimum(1, najvise / np.maximum(d, 1e-12))[:, None]
+
+
+def skupi_sitne(V, T, udeo=0.42, krugova=6):
+    """Spaja temena na veoma kratkim ivicama i uklanja temena sa samo tri suseda: takvi trouglovi se lako prevrnu."""
+    for _ in range(krugova):
+        n = len(V)
+        E, broj = np.unique(np.sort(np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]], 1), axis=0, return_counts=True)
+        d = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
+        A = adjacency(T, n)
+        rub = np.zeros(n, bool)
+        rub[E[broj != 2]] = True
+        val = np.diff(A.indptr)
+        tri = (val[E] == 3).any(1)
+        kand = np.flatnonzero(((d < udeo * np.median(d)) | tri) & ~rub[E].any(1))
+        novo, zauzeto, bilo = np.arange(n), np.zeros(n, bool), False
+        sused = lambda q: A.indices[A.indptr[q] : A.indptr[q + 1]]
+        for k in kand[np.argsort(d[kand])]:
+            a, b = E[k]
+            if val[a] == 3:
+                a, b = b, a
+            if zauzeto[a] or zauzeto[b] or len(np.intersect1d(sused(a), sused(b))) != 2:
+                continue
+            if val[b] != 3:
+                V[a] = 0.5 * (V[a] + V[b])
+            novo[b], bilo = a, True
+            zauzeto[sused(a)] = zauzeto[sused(b)] = zauzeto[a] = True
+        if not bilo:
+            break
+        T = novo[T]
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])]
+        V, T = compact(V, T)
+    return V, T
+
+
+def popuni_prevoje(V, T, najvise=0.006, krugova=4, prstena=1):
+    """Sitni prevoji, gde se površina podvlači pod sebe, zamenjuju se glatkom zakrpom.
+
+    Traže se samo na ravnom delu površine: ivice mišića i veći, stvarni nabori ostaju kakvi jesu."""
+    V0, M, n = V, averager(T, len(V)), len(V)
+    for q in range(krugova):
+        fn, A = face_geo(V, T)
+        G = np.zeros_like(V)
+        for k in range(3):
+            np.add.at(G, T[:, k], fn * A[:, None])
+        G /= 3 * lumped_mass(V, T)[:, None]
+        for _ in range(10):
+            G = 0.4 * G + 0.6 * (M @ G)
+        ravno = np.linalg.norm(G, axis=1)
+        G /= np.maximum(ravno, 1e-9)[:, None]
+        w = np.zeros(n)
+        w[np.unique(T[((fn[:, None] * G[T]).sum(2).mean(1) < 0.35) & (ravno[T].min(1) > 0.62)])] = 1
+        for _ in range(prstena + q % 2):
+            w = np.maximum(w, ((M @ w) > 0) & (ravno > 0.62))
+        r = np.flatnonzero(w)
+        if len(r) == 0:
+            break
+        _, lab = sp.csgraph.connected_components(adjacency(T, n)[r][:, r], directed=False)
+        r = r[np.bincount(lab)[lab] <= 220]
+        if len(r) == 0:
+            break
+        # zakrpa najmanje savijenosti, oslonjena na okolinu
+        L = (sp.eye(n) - M).tocsc()
+        ost = np.setdiff1d(np.arange(n), r)
+        lu = spl.splu((L[:, r].T @ L[:, r] + 1e-5 * sp.eye(len(r))).tocsc())
+        b = -(L[:, r].T @ (L[:, ost] @ V[ost])) + 1e-5 * V[r]
+        V = V.copy()
+        V[r] = np.stack([lu.solve(b[:, k]) for k in range(3)], 1)
+    D = V - V0
+    d = np.linalg.norm(D, axis=1)
+    return V0 + D * np.minimum(1, najvise / np.maximum(d, 1e-12))[:, None]
