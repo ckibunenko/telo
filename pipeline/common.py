@@ -469,7 +469,9 @@ class Occluder:
             t = np.asarray(self.scene.run(o, d, np.full(len(V), dist, np.float32), query="DISTANCE"), float)
             hit = t < dist * 0.999
             acc += np.where(hit, np.clip(t / dist, 0, 1) ** 1.0 * 0.6, 1.0)
-        return acc / rays
+        # tik iznad je drugi mišić: zraci odozgo kreću već iznad njega i ne bi ga videli
+        t = np.asarray(self.scene.run((V + N * 2e-4).astype(np.float32), N.astype(np.float32), np.full(len(V), bias, np.float32), query="DISTANCE"), float)
+        return np.where(t < bias * 0.999, 0.0, acc / rays)
 
 
 def izgladi_zareze(V, T, najvise=0.002):

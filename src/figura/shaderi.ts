@@ -25,6 +25,7 @@ uniform sampler2D uKosti;   // dualni kvaternioni: red 0 osnovni stav, red 1 tre
 uniform float uPokret;      // 0 = osnovni stav, bez računa
 uniform vec4 uSaka;         // kosti palca (od-do) i prstiju sa šakom (od-do); x < 0 = crtaju se odvojene kosti i tetive šake
 uniform vec4 uRucje;        // lakatna kost, žbica, visina na kojoj tetive prelaze u vajanu šaku, broj njenog dela
+uniform float uOgoljeno;
 uniform vec3 uKostiju;      // broj središnjih kostiju, kostiju jednog uda, desnih
 out vec3 vPos; out vec3 vObj; out vec3 vN;
 out vec4 vBoja; out vec2 vVlakno; out float vSaka;
@@ -76,6 +77,7 @@ void main(){
   }
   // stezanje: trbuh aktivnog mišića zadeblja, krajevi (tetive) miruju
   float trbuh = (1. - aBoja.r) * (1. - aBoja.b) * sin(3.14159 * clamp(aVlakno.y, 0., 1.));
+  trbuh *= smoothstep(.08, .45, mix(aBoja.g, aBoja.a, uOgoljeno));   // ispod drugog mišića nema mesta, inače ga probije
   float zaobli = fract(texelFetch(uStanje, ivec2(deo, 1), 0).r) > .1 ? .0085 : .0036;
   w.xyz += n * trbuh * st.r * (uPokret > .5 ? mix(.0010, zaobli, uStegnuto) : .0022 + .0016 * uPuls);
   vPos = w.xyz; vN = n;
