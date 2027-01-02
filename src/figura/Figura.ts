@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import type { Izvedba } from '../vezbe/gradja'
 import { BROJ, Oprema, VRSTA, type Materijal } from '../vezbe/oprema'
+import { Ostrina } from './Ostrina'
 import { Kostur, type KosturPodaci, type Reseno, type V3 } from './Kostur'
 import { MIRAN_DAH, Tok } from './Tok'
 import { FRAG, FRAG_ID, FRAG_SLIKA, KUGLE, VERT, VERT_KVAD } from './shaderi'
@@ -110,10 +111,14 @@ export class Figura {
   private w = 1
   private h = 1
   private pratilac: ResizeObserver
-  private dpr: number
+  /** oštrina platna u ovom trenutku */
+  private dpr = 0
+  private ostrina: Ostrina
+  private readonly dodir = matchMedia('(pointer: coarse)').matches
+  /** panel prekriva telo: pokret čeka, da ne troši bateriju */
+  zaklonjen = false
   private margine: Margine = { levo: 0, desno: 0, gore: 0, dole: 0, natpisi: 0 }
   private pulsDo = 0
-  private sporo = 0
   private pogled: Pogled | null = 'spreda'
   kostur!: Kostur
   private texKosti!: THREE.DataTexture
@@ -126,7 +131,7 @@ export class Figura {
 
   constructor(private platno: HTMLCanvasElement, opcije: { dpr?: number } = {}) {
     // tanki potezi vlakana traže bar 1,5 tačaka po pikselu i na običnim ekranima
-    this.dpr = opcije.dpr ?? Math.min(Math.max(window.devicePixelRatio || 1, 1.5), matchMedia('(pointer: coarse)').matches ? 2.5 : 2)
+    this.ostrina = new Ostrina(opcije.dpr ?? Math.min(Math.max(window.devicePixelRatio || 1, 1.5), this.dodir ? 2.5 : 2), this.dodir ? 1.25 : 1)
     this.r = new THREE.WebGLRenderer({ canvas: platno, antialias: false, powerPreference: 'high-performance' })
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace
     this.r.setPixelRatio(1)
@@ -223,8 +228,13 @@ export class Figura {
 
     platno.addEventListener('pointermove', this.naPokret)
     platno.addEventListener('pointerleave', () => this.naNadletanje?.(null, 0, 0))
-    platno.addEventListener('pointerdown', (e) => (this.dole = [e.clientX, e.clientY]))
+    platno.addEventListener('pointerdown', (e) => {
+      this.dole = [e.clientX, e.clientY]
+      this.prsti.add(e.pointerId)
+      if (this.prsti.size > 1) this.visePrstiju = true
+    })
     platno.addEventListener('pointerup', this.naPustanje)
+    platno.addEventListener('pointercancel', (e) => this.digni(e))
 
     this.pratilac = new ResizeObserver(() => this.velicina())
     this.pratilac.observe(platno.parentElement ?? platno)
@@ -616,7 +626,7 @@ export class Figura {
       const d = o.length()
       if (d > 0.88 * this.dom.d) return nagni(ugao)
       // ugao nazad u piksele, pa u metre: telo ostaje pod prstom
-      const metara = (ugao / Math.PI) * d * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2))
+      const metara = (ugao / this.kontrole.rotateSpeed / Math.PI) * d * Math.tan(THREE.MathUtils.degToRad(this.kamera.fov / 2))
       k._panOffset.y += metara / Math.max(0.5, Math.hypot(o.x, o.z) / d)
     }
   }
@@ -766,9 +776,6 @@ export class Figura {
     const h = Math.max(1, el.clientHeight)
     this.w = w
     this.h = h
-    const W = Math.round(w * this.dpr)
-    const H = Math.round(h * this.dpr)
-    this.r.setSize(W, H, false)
     this.platno.style.width = `${w}px`
     this.platno.style.height = `${h}px`
     this.kamera.aspect = w / h
@@ -776,7 +783,25 @@ export class Figura {
     this.kamera.setViewOffset(w, h, w / 2 - (s.l + s.r) / 2, h / 2 - (s.t + s.b) / 2, w, h)
     this.kamera.updateProjectionMatrix()
     this.kontrole.maxDistance = this.granicaDaljine()
+    // na telefonu je platno nisko: isti potez prsta treba da okrene telo isto koliko i na visokom
+    this.kontrole.rotateSpeed = this.dodir ? Math.min(1, h / 844) : 1
+    const mw = Math.min(640, w)
+    const mh = Math.round((mw * h) / w)
+    this.rtMali.setSize(mw, mh)
+    this.mali = new Uint8Array(mw * mh * 4)
+    this.maliSvez = false
+    this.postaviOstrinu(this.ostrina.dpr, true)
+    this.prljavo = true
+  }
+
+  private postaviOstrinu(dpr: number, uvek = false) {
+    if (dpr === this.dpr && !uvek) return
+    this.dpr = dpr
+    const W = Math.round(this.w * dpr)
+    const H = Math.round(this.h * dpr)
+    this.r.setSize(W, H, false)
     this.rtBoja?.dispose()
+    this.rtId?.depthTexture?.dispose()
     this.rtId?.dispose()
     this.rtBoja = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.HalfFloatType })
     this.rtId = new THREE.WebGLRenderTarget(W, H, {
@@ -784,19 +809,16 @@ export class Figura {
       magFilter: THREE.NearestFilter,
       depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType),
     })
-    const mw = Math.min(640, w)
-    const mh = Math.round((mw * h) / w)
-    this.rtMali.setSize(mw, mh)
-    this.mali = new Uint8Array(mw * mh * 4)
-    this.maliSvez = false
     this.matSlika.uniforms.uPx.value.set(1 / W, 1 / H)
-    this.matSlika.uniforms.uDebljina.value = Math.max(0.75, this.dpr * 0.62)
-    this.prljavo = true
+    this.matSlika.uniforms.uDebljina.value = Math.max(0.75, dpr * 0.62)
   }
 
   private petlja = (t: number) => {
     this.raf = requestAnimationFrame(this.petlja)
-    const dt = Math.min(0.05, (t - this.proslo) / 1000)
+    // ekrani od 120 Hz: pokretu je dosta 60 slika, a telefon se upola manje greje
+    if (this.ide && this.dodir && t - this.proslo < 10) return
+    const proteklo = t - this.proslo
+    const dt = Math.min(0.05, proteklo / 1000)
     this.proslo = t
     if (this.kameraCilj) {
       const k = 1 - Math.exp(-dt * 5.5)
@@ -840,7 +862,7 @@ export class Figura {
       og.value = Math.abs(cilj - og.value) < 0.01 ? cilj : og.value + (cilj - og.value) * k
       menja = true
     }
-    if (this.ide) this.otkucaj(dt)
+    if (this.ide && !this.zaklonjen) this.otkucaj(dt)
     if (menja) {
       this.texStanje.needsUpdate = true
       this.miran = 0
@@ -856,11 +878,22 @@ export class Figura {
     }
     if (this.prljavo) {
       this.prljavo = false
+      // broje se samo slike koje idu jedna za drugom
+      if (this.uNizu) this.ostrina.slika(proteklo)
+      this.uNizu = true
+      this.stoji = 0
+      this.postaviOstrinu(this.ostrina.dpr)
       this.crtaj()
       this.naPromenu?.(false)
       this.kameraIde = false
-      this.pratiBrzinu(t - this.proslaSlika)
-      this.proslaSlika = t
+    } else {
+      this.uNizu = false
+      this.stoji += dt
+      // slabiji uređaj u pokretu crta grublje, a kad sve stane dobija jednu potpuno oštru sliku
+      if (this.dpr < this.ostrina.puna && this.stoji > 0.3) {
+        this.postaviOstrinu(this.ostrina.puna)
+        this.crtaj()
+      }
     }
     this.miran += dt
     // natpisi se raspoređuju kad kamera stane; dok telo radi vežbu, samo ga prate
@@ -870,18 +903,8 @@ export class Figura {
     } else if (this.pomereno && !this.ide && this.miran > 0.12) this.osveziMali()
   }
 
-  private proslaSlika = 0
-
-  /** ako uređaj ne stiže, spusti oštrinu umesto da secka */
-  private pratiBrzinu(ms: number) {
-    if (ms > 250) return
-    this.sporo = ms > 34 ? this.sporo + 1 : Math.max(0, this.sporo - 1)
-    if (this.sporo > 25 && this.dpr > 1) {
-      this.sporo = 0
-      this.dpr = Math.max(1, this.dpr * 0.8)
-      this.velicina()
-    }
-  }
+  private uNizu = false
+  private stoji = 0
 
   private sve(m: THREE.Material, cilj = false) {
     for (const [sloj, grupe] of this.slojevi)
@@ -1020,6 +1043,26 @@ export class Figura {
   // ------------------------------------------------------------------ miš i dodir
 
   private dole: [number, number] = [0, 0]
+  private prsti = new Set<number>()
+  private visePrstiju = false
+
+  /** true = ceo dodir je bio jednim prstom */
+  private digni(e: PointerEvent) {
+    this.prsti.delete(e.pointerId)
+    const jedan = !this.visePrstiju
+    if (!this.prsti.size) this.visePrstiju = false
+    return jedan
+  }
+
+  /** prst je širok: ako je tačno mesto prazno, važi najbliži deo tela oko njega */
+  private deoPodPrstom(x: number, y: number): Deo | null {
+    for (let r = 0; r <= 14; r += 3.5)
+      for (let i = 0; i < (r ? 12 : 1); i++) {
+        const d = this.deoNa(x + r * Math.cos((i * Math.PI) / 6), y + r * Math.sin((i * Math.PI) / 6))
+        if (d) return d
+      }
+    return null
+  }
 
   private naPokret = (e: PointerEvent) => {
     if (e.buttons || e.pointerType === 'touch') return
@@ -1029,10 +1072,12 @@ export class Figura {
   }
 
   private naPustanje = (e: PointerEvent) => {
-    if (Math.hypot(e.clientX - this.dole[0], e.clientY - this.dole[1]) > 6) return
+    const prst = e.pointerType === 'touch'
+    if (!this.digni(e) || Math.hypot(e.clientX - this.dole[0], e.clientY - this.dole[1]) > (prst ? 10 : 6)) return
     const b = this.platno.getBoundingClientRect()
     if (!this.maliSvez || this.pomereno) this.osveziMali()
-    this.naKlik?.(this.deoNa(e.clientX - b.left, e.clientY - b.top))
+    const [x, y] = [e.clientX - b.left, e.clientY - b.top]
+    this.naKlik?.(prst ? this.deoPodPrstom(x, y) : this.deoNa(x, y))
   }
 
   unisti() {

@@ -20,7 +20,7 @@ ul { list-style: none; padding: 0; }
 :focus-visible { outline: 2px solid var(--crvena); outline-offset: 2px; }
 a { color: var(--crvena); text-underline-offset: 2px; }
 
-.strana { position: relative; height: 100dvh; overflow: hidden; }
+.strana { position: relative; height: 100dvh; margin: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); overflow: hidden; }
 .tabla { position: absolute; inset: 0; }
 .tabla canvas { display: block; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .tabla canvas:active { cursor: grabbing !important; }
@@ -258,16 +258,31 @@ dialog button { justify-self: start; padding: 9px 18px 10px; background: var(--t
   .red span { display: none; }
 }
 
+/* ---- dodir: sve što se pritiska ima bar 44 tačke */
+@media (pointer: coarse) {
+  .komande { padding-block: 8px max(6px, env(safe-area-inset-bottom)); }
+  .komande button, .pokret button, .polje input, .nazad, .lista li button, .vezbe button, .stavke button, select { min-height: 44px; }
+  .komande button[aria-pressed='true']::after { bottom: 6px; }
+  .pokret input { height: 44px; }
+  .red button { min-height: 44px; }
+  .red { margin-top: 2px; }
+  .lista li button, .vezbe button, .stavke button { align-items: center; }
+  .lista .znak, .vezbe .znak { top: 50%; margin-top: -4px; }
+  .levi footer button { position: relative; }
+  .levi footer button::after { content: ''; position: absolute; inset: -14px -20px -16px; }
+}
+
 /* ---- telefon: figura gore, list papira dole */
+[data-sirina='telefon'] .tabla { bottom: 46dvh; }
 [data-sirina='telefon'] .panel { left: 0; right: 0; top: auto; width: auto; height: 46dvh; border: 0; border-top: 1px solid var(--tus); background: var(--papir); transition: height 0.28s cubic-bezier(0.3, 0.8, 0.3, 1); padding-bottom: env(safe-area-inset-bottom); }
 [data-sirina='telefon'][data-siroko] .panel { height: 88dvh; }
-.rucka { position: relative; flex: none; height: 22px; width: 100%; }
+.rucka { position: relative; flex: none; height: 24px; width: 100%; touch-action: none; }
 .rucka::before { content: ''; position: absolute; left: 50%; top: 9px; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: var(--linija); }
-.rucka::after { content: ''; position: absolute; inset: -12px 0 -4px; }
+.rucka::after { content: ''; position: absolute; inset: -14px 0 -6px; }
 [data-sirina='telefon'] h1, [data-sirina='telefon'] .grupe, [data-sirina='telefon'] .tabovi small { display: none; }
 [data-sirina='telefon'] .tabovi button { min-height: 44px; padding-block: 9px 8px; font-size: 21px; }
-[data-sirina='telefon'] .glava { padding: 2px 16px 6px; }
-[data-sirina='telefon'] .polje input { margin-top: 0; }
+[data-sirina='telefon'] .glava { padding: 0 16px 2px; }
+[data-sirina='telefon'] .polje input { min-height: 42px; margin-top: 0; }
 [data-sirina='telefon'] .umesto-grupa { display: block; }
 [data-sirina='telefon'] .proveri { min-height: 44px; font-size: 16px; }
 [data-sirina='telefon'] .most, [data-sirina='telefon'] .dugmad button, [data-sirina='telefon'] .nivoi button { min-height: 44px; }
@@ -275,21 +290,21 @@ dialog button { justify-self: start; padding: 9px 18px 10px; background: var(--t
 [data-sirina='telefon'] select { min-height: 44px; font-size: 16px; }
 [data-sirina='telefon'] .lista li button, [data-sirina='telefon'] .vezbe button, [data-sirina='telefon'] .stavke button { min-height: 44px; align-items: center; padding-inline: 20px; }
 [data-sirina='telefon'] .lista [aria-current]::before, [data-sirina='telefon'] .vezbe [aria-current]::before { top: 50%; margin-top: -3px; }
-[data-sirina='telefon'] .nazad { padding: 6px 20px 8px 38px; min-height: 36px; }
-[data-sirina='telefon'] .nazad::before { top: 11px; }
+[data-sirina='telefon'] .nazad { padding: 10px 20px 12px 38px; min-height: 44px; }
+[data-sirina='telefon'] .nazad::before { top: 15px; }
 [data-sirina='telefon'] .naslov { font-size: 32px; }
-[data-sirina='telefon'] .komande { left: 0; right: 0; bottom: 46dvh; gap: 18px; font-size: 15px; align-items: center; }
+[data-sirina='telefon'] .komande { left: 0; right: 0; bottom: 0; padding-block: 16px 0; gap: 18px; font-size: 15px; align-items: center; }
 [data-sirina='telefon'] .komande button { min-height: 44px; padding: 10px 2px 14px; }
 [data-sirina='telefon'] .komande button[aria-pressed='true']::after { bottom: 7px; }
 [data-sirina='telefon'] .komande div + button { padding-left: 2px; border: 0; }
-[data-sirina='telefon'] .pokret { left: 0; right: 0; bottom: calc(46dvh + 44px); gap: 12px; }
+[data-sirina='telefon'] .pokret { left: 0; right: 0; bottom: 44px; padding-inline: 14px; gap: 12px; }
 [data-sirina='telefon'] .pokret button { min-height: 44px; }
-[data-sirina='telefon'] .pokret input { width: 130px; height: 44px; }
+[data-sirina='telefon'] .pokret input { flex: 0 1 130px; width: 130px; min-width: 60px; height: 44px; }
 [data-sirina='telefon'] .lista .znak { top: 50%; margin-top: -4px; }
 [data-sirina='telefon'] .sa-pokretom { min-height: 40px; font-size: 16px; }
 [data-sirina='telefon'] .natpis { font-size: 11.5px; max-width: 100px; }
 [data-sirina='telefon'] .natpis span { font-size: 11.5px; }
-[data-sirina='telefon'] .cekanje { left: 50%; top: 24%; }
+[data-sirina='telefon'] .cekanje { left: 50%; top: 42%; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

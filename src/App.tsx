@@ -40,10 +40,11 @@ type Sirina = 'telefon' | 'srednji' | 'sirok'
 // uspravan tablet dobija isti raspored kao telefon, a vodoravan telefon papir sa strane
 const mera = (): Sirina => (innerWidth < 790 || (innerWidth < 960 && innerHeight > innerWidth) ? 'telefon' : innerWidth < 1300 ? 'srednji' : 'sirok')
 const mirno = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const lakModel = () => {
-  const m = new URLSearchParams(location.search).get('model')
-  if (m) return m === 'lak'
-  return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820
+declare global {
+  interface Window {
+    /** pun ili lakši model, izabran u index.html */
+    modelTela: string
+  }
 }
 
 export function App() {
@@ -131,7 +132,7 @@ export function App() {
     }
     f.naOkretanje = () => setPogled(null)
     const b = import.meta.env.BASE_URL
-    const model = `${b}model/${lakModel() ? 'telo-lak' : 'telo'}`
+    const model = `${b}model/${window.modelTela}`
     f.ucitaj(`${model}.glb`, `${model}.json`, setUcitano)
       .then(() => {
         setSpremno(true)
@@ -147,7 +148,7 @@ export function App() {
   useEffect(() => {
     const traka = pokret ? 40 : 0
     const m = {
-      telefon: { levo: 0, desno: 0, gore: 8, dole: Math.round(visina * 0.46) + 52 + traka, natpisi: 58 },
+      telefon: { levo: 0, desno: 0, gore: 8, dole: 52 + traka, natpisi: 58 },
       srednji: { levo: 320, desno: 0, gore: 20, dole: 72 + traka, natpisi: 104 },
       sirok: { levo: 336, desno: 312, gore: 20, dole: 72 + traka, natpisi: 104 },
     }[sirina]
@@ -157,6 +158,10 @@ export function App() {
       nat.current.najvise = sirina === 'telefon' ? 8 : 18
     }
   }, [sirina, sirina === 'telefon' ? visina : 0, !!pokret])
+
+  useEffect(() => {
+    if (fig.current) fig.current.zaklonjen = sirina === 'telefon' && siroko
+  }, [sirina, siroko])
 
   // ---- izbor -> figura
   useEffect(() => {
@@ -299,8 +304,14 @@ export function App() {
         </div>
       </main>
 
-      <aside className="panel levi" aria-label="Spisak" hidden={jedanPanel && imaDetalj}>
-        {sirina === 'telefon' && <Rucka siroko={siroko} naKlik={() => setSiroko(!siroko)} />}
+      <aside
+        className="panel levi"
+        aria-label="Spisak"
+        hidden={jedanPanel && imaDetalj}
+        // tastatura bi prekrila nizak panel, pa pretraga traži visok
+        onFocus={(e) => (e.target as HTMLElement).matches('input[type=search]') && setSiroko(true)}
+      >
+        {sirina === 'telefon' && <Rucka siroko={siroko} postavi={setSiroko} />}
         <h1>Telo</h1>
         <Tabovi tab={tab} naTab={naTab} />
         <div className="list" role="tabpanel" aria-label="Mišići" hidden={tab !== 'misici'}>
@@ -325,7 +336,7 @@ export function App() {
       </aside>
       {imaDetalj && (
         <aside className="panel desni" aria-label="Izabrano">
-          {sirina === 'telefon' && <Rucka siroko={siroko} naKlik={() => setSiroko(!siroko)} />}
+          {sirina === 'telefon' && <Rucka siroko={siroko} postavi={setSiroko} />}
           {jedanPanel && <Tabovi tab={tab} naTab={naTab} />}
           <div className="list" key={provera ? 'provera' : `${tab}/${vezba?.slug ?? misic}`}>{detalj}</div>
         </aside>
@@ -361,6 +372,28 @@ export function App() {
   )
 }
 
-function Rucka({ siroko, naKlik }: { siroko: boolean; naKlik: () => void }) {
-  return <button type="button" className="rucka" aria-expanded={siroko} aria-label={siroko ? 'Smanji panel' : 'Proširi panel'} onClick={naKlik} />
+/** dodir menja visinu panela, a može i da se povuče gore ili dole */
+function Rucka({ siroko, postavi }: { siroko: boolean; postavi: (siroko: boolean) => void }) {
+  const od = useRef(0)
+  const povuceno = useRef(false)
+  return (
+    <button
+      type="button"
+      className="rucka"
+      aria-expanded={siroko}
+      aria-label={siroko ? 'Smanji panel' : 'Proširi panel'}
+      onPointerDown={(e) => {
+        od.current = e.clientY
+        povuceno.current = false
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={(e) => {
+        const d = e.clientY - od.current
+        if (povuceno.current || !e.currentTarget.hasPointerCapture(e.pointerId) || Math.abs(d) < 24) return
+        povuceno.current = true
+        postavi(d < 0)
+      }}
+      onClick={() => povuceno.current || postavi(!siroko)}
+    />
+  )
 }

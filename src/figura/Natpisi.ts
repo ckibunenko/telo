@@ -80,7 +80,8 @@ export class Natpisi {
   }
 
   private tekst(r: Red) {
-    r.dugme.replaceChildren(r.n.naslov)
+    // najduža reč u atlasu, na uskom ekranu mora da se prelomi
+    r.dugme.replaceChildren(r.n.naslov.replace(/(kleido)(mast)/i, '$1\u00AD$2'))
     if (r.n.dodatak) {
       const s = document.createElement('span')
       s.textContent = r.n.dodatak

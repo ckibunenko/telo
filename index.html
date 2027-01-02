@@ -6,6 +6,22 @@
     <title>Telo: atlas mišića i vežbi</title>
     <meta name="description" content="3D atlas mišića i skeleta sa 648 vežbi: nauči šta koji mišić radi, izaberi vežbu i vidi koji mišići rade." />
     <meta name="theme-color" content="#f4f3f0" />
+    <script>
+      // model kreće da se preuzima odmah, ne tek kad se učita program; telefon dobija lakši
+      ;(function () {
+        var m = new URLSearchParams(location.search).get('model')
+        var lak = m ? m === 'lak' : matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820
+        window.modelTela = lak ? 'telo-lak' : 'telo'
+        ;['.glb', '.json'].forEach(function (x) {
+          var l = document.createElement('link')
+          l.rel = 'preload'
+          l.as = 'fetch'
+          l.crossOrigin = 'anonymous'
+          l.href = 'model/' + window.modelTela + x
+          document.head.appendChild(l)
+        })
+      })()
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
