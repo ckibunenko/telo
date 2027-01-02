@@ -112,10 +112,12 @@ export const rucke = () => [rucka('L'), rucka('D')]
 export const drska = (d: number): Predmet => ({ t: 'valjak', na: RUKE, r: 0.014, d })
 const postolje = (z: number): Predmet => kutija([0, 0.025, z], [0.48, 0.05, 0.08])
 
-export function klupa(): Predmet[] {
+/** ravna klupa; `kraj` = dubina do koje ide iza glave */
+export function klupa(kraj = -1): Predmet[] {
   const h = 0.45
+  const [z, duz] = [(0.12 + kraj) / 2, 0.12 - kraj]
   const noga = (z: number): Predmet[] => [kutija([0, h / 2 - 0.03, z], [0.06, h - 0.08, 0.06]), postolje(z)]
-  return [kutija([0, h - 0.04, -0.44], [0.28, 0.08, 1.12], 'jastuk', undefined, 0.03), kutija([0, h - 0.1, -0.44], [0.07, 0.05, 0.9]), ...noga(-0.84), ...noga(-0.04)]
+  return [kutija([0, h - 0.04, z], [0.28, 0.08, duz], 'jastuk', undefined, 0.03), kutija([0, h - 0.1, z], [0.07, 0.05, duz - 0.22]), ...noga(kraj + 0.16), ...noga(-0.04)]
 }
 /** jastuk uz leđa, ili uz grudi */
 export function naslon(t: Telo, o: { d?: number; od?: number; sir?: number; ispred?: boolean } = {}): Predmet {
@@ -166,4 +168,68 @@ export function konopac(od: V3): Predmet[] {
 export const poluge = (x: number, y: number, z: number): Predmet[] => [
   ...([['L', x], ['D', -x]] as const).map(([r, s]): Predmet => ({ t: 'linija', od: { p: [s, y, z] }, do: { ruka: r }, r: 0.02 })),
   cev([x, y, z], [-x, y, z], 0.026),
+]
+
+export const STRANE = [['L', 1], ['D', -1]] as const
+export const sipka = (teg = 0.2, ez = false): Predmet => ({ t: 'sipka', na: RUKE, teg, ez })
+/** klupa bilo gde: sredina, dužina duž z i širina; `h` je visina na koju se leže ili seda */
+export function ravnaKlupa([x, z]: [number, number], duz: number, sir = 0.28, h = 0.45): Predmet[] {
+  const popreko = sir > duz
+  const kraj = (popreko ? sir : duz) / 2 - 0.12
+  return [
+    kutija([x, h - 0.04, z], [sir, 0.08, duz], 'jastuk', undefined, 0.03),
+    ...[-kraj, kraj].flatMap((k): Predmet[] => {
+      const [px, pz] = popreko ? [x + k, z] : [x, z + k]
+      return [kutija([px, h / 2 - 0.03, pz], [0.06, h - 0.08, 0.06]), kutija([px, 0.025, pz], popreko ? [0.08, 0.05, 0.42] : [0.42, 0.05, 0.08])]
+    }),
+  ]
+}
+/** vratilo na dva stuba */
+export const vratilo = (y: number, z = 0, x = 0.72): Predmet[] => [
+  cev([-x, y, z], [x, y, z], 0.016),
+  ...STRANE.flatMap(([, s]): Predmet[] => [kutija([s * x, y / 2 + 0.03, z], [0.08, y + 0.06, 0.08]), kutija([s * x, 0.03, z], [0.1, 0.06, 0.9])]),
+]
+/** trup nagnut za `nagib`, pomeren tako da mesto na njemu padne u zadatu tačku sobe [y, z] */
+export function osloni(nagib: number, [y, z]: [number, number], [Y, Z]: [number, number]): V3 {
+  const [, a, b] = naTrupu({ kuk: [0, 0, 0], trup: [nagib, 0, 0] } as unknown as Telo, [0, y, z])
+  return [0, Y - a, Z - b]
+}
+/** Smit mašina: šipka ide samo gore-dole, po dve uspravne šine na dubini z; `na` = mesto na šipci, x upolje */
+export const smit = (z: number, na: (x: number) => Mesto): Predmet[] => [
+  cev([0.62, 2.16, z - 0.15], [-0.62, 2.16, z - 0.15], 0.03),
+  ...STRANE.flatMap(([, s]): Predmet[] => [
+    { t: 'valjak', na: na(s * 0.62), r: 0.036, d: 0.08 }, cev([s * 0.62, 0.08, z], [s * 0.62, 2.12, z], 0.013), kutija([s * 0.62, 1.1, z - 0.15], [0.07, 2.2, 0.07]), kutija([s * 0.62, 0.03, z], [0.08, 0.06, 1.1]),
+    ...[0.1, 2.1].map((y) => kutija([s * 0.62, y, z - 0.07], [0.05, 0.05, 0.2])),
+  ]),
+]
+export const prostirka = (z: number, duz = 1.5) => kutija([0, 0.011, z], [0.64, 0.022, duz], 'guma', undefined, 0.01)
+/** slobodna šaka na butini, dok se sedi */
+export const NA_BUTINI: Ruka = { prema: 'butina', s: [0.09, 0.6, 0.125], lakat: [0.8, 0, -0.6], dlan: [0, 0, -1], prst: [-0.15, -1, 0], prsti: 0.1 }
+/** dlanovi pod gornjim tanjirom bučice koja visi uspravno */
+export const POD_TANJIROM = { dlan: [0, 1, 0] as V3, prst: [-0.25, 0, -1] as V3, prsti: -0.2 }
+export const uspravnaBucica = (): Predmet => ({ t: 'bucica', na: { ruke: true, pom: [0, -0.06, 0], o: [0, 1, 0] }, d: 0.14 })
+/** levo stopalo napred, desno nazad na prstima */
+export const raskorak = (t: Telo, napred = 0.24, nazad = -0.2, peta = 26, sir = 0.11): Telo => ({
+  ...t, noge: { L: { s: [sir, 0.018, napred], okret: 6, kol: [0.15, 0, 1] }, D: { s: [sir, 0.018, nazad], okret: 10, peta, kol: [0.15, 0, 1] } },
+})
+
+// ---- vučenje na lat mašini: butine ispod jastuka, sajla odozgo
+export const uLatu = [sed({ nagib: -4 }), sed({ nagib: -14 })] as [Telo, Telo]
+export const latMasina = (ka = RUKE): Predmet[] => [
+  ...sediste(uLatu[0]), valjak([0, 0.745, 0.24], 0.5, 0.06), cev([0, 0.72, 0.24], [0, 0.72, 0.66]),
+  kutija([0, 1.25, 0.72], [0.09, 2.5, 0.09]), kutija([0, 2.48, 0.42], [0.05, 0.05, 0.6]), kutija([0, 0.03, 0.72], [0.6, 0.06, 0.3]), ...sajla([0, 2.42, 0.16], ka, false),
+]
+export const veslacka = (kotur: V3): Predmet[] => [
+  kutija([0, 0.32, 0], [0.34, 0.08, 0.7], 'jastuk', undefined, 0.03), kutija([0, 0.15, 0.1], [0.08, 0.26, 0.9]), kutija([0, 0.27, 0.757], [0.5, 0.025, 0.36], 'metal', [0, 0.208, -0.978]), kutija([0, 0.11, 0.6], [0.08, 0.08, 0.36]),
+  kutija([0, 0.025, -0.28], [0.46, 0.05, 0.08]), ...sajla(kotur, RUKE),
+]
+export const V_RUCKA = () => [...rucke(), drska(0.13)]
+
+// ---- noge na mašini: butina leži, radi potkolenica
+export const potkolenica = (gg: V3, sk = 0): Noga => ({ b: [0.06, -0.01, 1], g: gg, kol: [0.08, 1, 0], sk })
+export const drziSediste: Ruka = { s: [0.25, 0.555, -0.05], lakat: [0.8, 0, -1], dlan: [-1, 0, 0], osa: [0, 0, 1] }
+export const masinaZaNoge = (t: Telo, valjak: V3, jastuk: Predmet[] = []): Predmet[] => [
+  ...sediste(t, { d: 0.5, napred: 0.13 }), naslon(t), ...toranj(-0.62), ...jastuk, ...rucke(),
+  { t: 'valjak', na: { kost: 'cevanica', strana: 'L', p: valjak, o: [1, 0, 0] }, r: 0.05, d: 0.36, mat: 'jastuk' },
+  ...STRANE.map(([s, x]): Predmet => ({ t: 'linija', od: { p: [x * 0.24, t.kuk[1] - 0.02, 0.42] }, do: { kost: 'cevanica', strana: s, p: [0.17, valjak[1], valjak[2]] }, r: 0.018 })),
 ]

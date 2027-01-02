@@ -413,9 +413,13 @@ export class Figura {
           telo.expandByPoint(v)
           if (v.y < 0.35) uPod(v, 0.12)
         }
-        // oprema ulazi u kadar samo dok je blizu tela: duga šipka sme da izađe iz slike
-        const g = oprema.granice().intersect(telo.expandByVector(new THREE.Vector3(0.42, 0.3, 0.3)))
-        if (!g.isEmpty()) tacke.push(g.min, g.max, new THREE.Vector3(g.min.x, g.max.y, g.min.z), new THREE.Vector3(g.max.x, g.min.y, g.max.z))
+        // sprava ulazi u kadar samo dok je blizu tela, a šipka cela, sa tegovima
+        const uKadar = (g: THREE.Box3) => {
+          if (g.isEmpty()) return
+          for (const px of [g.min.x, g.max.x]) for (const py of [g.min.y, g.max.y]) for (const pz of [g.min.z, g.max.z]) tacke.push(new THREE.Vector3(px, py, pz))
+        }
+        uKadar(oprema.granice().intersect(telo.expandByVector(new THREE.Vector3(0.42, 0.3, 0.3))))
+        uKadar(oprema.granice(false, 'sipka'))
       }
       pod.union(oprema.granice(true))
       if (pod.isEmpty()) pod.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(0.8, 0.1, 0.8))
@@ -525,7 +529,7 @@ export class Figura {
     }
     // postolje sme da izađe sa strane, ali ne i dole
     for (const v of this.vezba!.ivicePoda) y0 = Math.min(y0, v.dot(gore) - v.dot(nazad) * ty)
-    const d = Math.max((x1 - x0) / (2 * tx), (y1 - y0) / (2 * ty), 2.2)
+    const d = 1.03 * Math.max((x1 - x0) / (2 * tx), (y1 - y0) / (2 * ty), 2.15)
     const meta = desno.clone().multiplyScalar((x0 + x1) / 2).addScaledVector(gore, (y0 + y1) / 2)
     // meta u dubini figure, da okretanje mišem ide oko tela
     const dub = T.reduce((s, q) => s + q[2], 0) / T.length

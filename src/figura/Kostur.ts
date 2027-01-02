@@ -720,7 +720,7 @@ const podlaktica = (r: { p: Vector3; osa: Vector3 }) => izOkvira(r.p, r.osa, ...
 /** koliko stepeni šaka zaostane za podlakticom kad ova ide najbrže */
 const ZAOSTAJE = 5
 
-export interface Izmedju extends Pick<Nacin, 'red' | 'luk'> {
+export interface Izmedju extends Pick<Nacin, 'red' | 'luk' | 'korak'> {
   put?: Put
   /** mesto desne ruke, kad nije isto kao levo */
   desna?: number
@@ -751,8 +751,16 @@ function ruka(a: ResenaRuka, b: ResenaRuka, t: number, { put, red = {}, luk: L, 
     uSobi: a.uSobi && b.uSobi,
   }
 }
-const noga = (a: ResenaNoga, b: ResenaNoga, t: number): ResenaNoga => ({
-  s: a.s && b.s && a.s.clone().lerp(b.s, t),
+/** deo pokreta u kom stopalo iskorači */
+const KORAK = 0.66
+function stopaloU(a: Vector3, b: Vector3, t: number, korak = 0) {
+  if (!korak || a.distanceTo(b) < 0.01) return a.clone().lerp(b, t)
+  const u = MathUtils.smoothstep(t, 0, KORAK)
+  const s = a.clone().lerp(b, u)
+  return s.setY(s.y + korak * Math.sin(Math.PI * u) ** 2)
+}
+const noga = (a: ResenaNoga, b: ResenaNoga, t: number, korak?: number): ResenaNoga => ({
+  s: a.s && b.s && stopaloU(a.s, b.s, t, korak),
   Rf: okret(a.Rf, b.Rf, t),
   prsti: okret(a.prsti, b.prsti, t),
   b: luk(a.b, b.b, t),
@@ -760,15 +768,15 @@ const noga = (a: ResenaNoga, b: ResenaNoga, t: number): ResenaNoga => ({
   osa: luk(a.osa, b.osa, t),
 })
 export function izmedju(a: Reseno, b: Reseno, t: number, nacin: Izmedju = {}): Reseno {
-  const { red = {} } = nacin
+  const { red = {}, korak } = nacin
   const uTrupu = pomereno(t, red.trup)
   const uKuku = pomereno(t, red.kuk)
   return {
-    kuk: a.kuk.clone().lerp(b.kuk, uKuku).setY(MathUtils.lerp(a.kuk.y, b.kuk.y, t)),
+    kuk: a.kuk.clone().lerp(b.kuk, uKuku).setY(MathUtils.lerp(a.kuk.y, b.kuk.y, korak ? pomereno(t, -1) : t)),
     karlica: okret(a.karlica, b.karlica, uTrupu),
     grudi: okret(a.grudi, b.grudi, pomereno(t, red.kicma ?? red.trup)),
     glava: okret(a.glava, b.glava, uTrupu),
-    noge: { L: noga(a.noge.L, b.noge.L, t), D: noga(a.noge.D, b.noge.D, t) },
+    noge: { L: noga(a.noge.L, b.noge.L, t, korak), D: noga(a.noge.D, b.noge.D, t, korak) },
     ruke: { L: ruka(a.ruke.L, b.ruke.L, t, nacin), D: ruka(a.ruke.D, b.ruke.D, nacin.desna ?? t, nacin) },
   }
 }

@@ -135,7 +135,7 @@ describe('pokret', () => {
     }
   })
 
-  const TACKE: [string, V3][] = [['karlica', [0, 0.93, 0]], ['grudi', [0, 1.3, 0.1]], ['glava', [0, 1.62, 0.1]], ['nadlaktica', [0.24, 1.14, -0.03]], ['saka', [0.28, 0.82, 0.01]], ['butina', [0.087, 0.48, -0.02]], ['stopalo', [0.086, 0.05, -0.05]]]
+  const TACKE: [string, V3][] = [['karlica', [0, 0.93, 0]], ['grudi', [0, 1.3, 0.1]], ['glava', [0, 1.62, 0.1]], ['nadlaktica', [0.24, 1.14, -0.03]], ['saka', [0.28, 0.82, 0.01]], ['butina', [0.087, 0.48, -0.02]], ['stopalo', [0.1, 0.018, 0.085]]]
   it.each(IZVODIVE)('%s: tri ponavljanja bez trzaja, a oslonjena stopala miruju', (naziv) => {
     const i = izvedba(naziv)!
     const tok = new Tok(kostur, i)

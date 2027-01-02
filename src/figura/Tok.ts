@@ -29,6 +29,8 @@ export interface Nacin {
   napor?: { trup?: number; sake?: V3 }
   /** na pola puta nadlaktica i podlaktica odstupe od najkraćeg luka */
   luk?: { n?: V3; p?: V3 }
+  /** stopalo koje menja mesto digne se toliko (m) i prvo iskorači, pa se tek onda telo spusti */
+  korak?: number
 }
 export interface Red {
   /** kukovi napred-nazad u čučnju; visina ide sa tegom */
@@ -192,7 +194,7 @@ export class Tok {
     const vrh = 4 * t * (1 - t)
     const napor = (izvedba.spust ? -brzina : brzina) * zivo
     const druga = this.zajedno ? t : pomereno(t, 0.14 * zivo * Math.sin(vreme * 0.83))
-    const R = izmedju(faze[0], faze[1], t, { put: izvedba.put, red: n.red, luk: n.luk, desna: druga, kasni: brzina * zivo })
+    const R = izmedju(faze[0], faze[1], t, { put: izvedba.put, red: n.red, luk: n.luk, korak: n.korak, desna: druga, kasni: brzina * zivo })
     if (n.napor?.sake) for (const s of STRANE) R.ruke[s].G.addScaledVector(o0.set(...n.napor.sake), napor * vrh)
 
     const udah = (dah - MIRAN_DAH) * zivo
@@ -254,7 +256,7 @@ export class Tok {
     const l: [number, number][] = []
     for (let i = 0; i <= OSMINE; i++) {
       const u = i / OSMINE
-      const poza = () => izmedju(this.faze[0], this.faze[1], u, { put: izvedba.put, red: this.n.red, luk: this.n.luk })
+      const poza = () => izmedju(this.faze[0], this.faze[1], u, { put: izvedba.put, red: this.n.red, luk: this.n.luk, korak: this.n.korak })
       stani(poza())
       const pre = meri()
       const odziv = [[2, 0], [0, 2]].map(([a, b], o) => {

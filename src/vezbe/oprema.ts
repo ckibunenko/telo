@@ -18,10 +18,18 @@ export interface Mesto {
   /** pomeri mesto ka ovoj tački sobe za toliko metara (spoj konopca i sajle) */
   ka?: V3
   za?: number
+  /** osa predmeta gleda ka toj tački: tegovi na kosoj šipki */
+  uzKa?: true
+  /** pomeraj u sobi */
+  pom?: V3
+  /** osa predmeta je upravna i na šake i na dršku: tanjir koji se drži za ivice */
+  preko?: true
   /** sredina između jastučića oba stopala, pomerena za toliko u sobi: kolica nožne prese */
   stopala?: V3
   /** osa poluge koju drži `ruka`: tada je p = [upolje, duž poluge od ose, upravno na nju] */
   osovina?: V3
+  /** pravo iznad ili ispod šake, na ovoj visini: poluga koja se okreće oko uspravne ose */
+  naVisini?: number
   /** toliko se digne (m) od početnog do krajnjeg položaja: tegovi mašine */
   dize?: number
 }
@@ -134,7 +142,8 @@ const Y = new THREE.Vector3(0, 1, 0)
 const JASTUCIC: V3 = [0.1, 0.018, 0.085]
 function tacka(m: Mesto, k: Kostur): THREE.Vector3 {
   const c = osnovna(m, k)
-  return m.ka ? c.add(new THREE.Vector3(...m.ka).sub(c).setLength(m.za ?? 0.1)) : c
+  if (m.ka) c.addScaledVector(new THREE.Vector3(...m.ka).sub(c).normalize(), m.za ?? 0.1)
+  return m.pom ? c.add(new THREE.Vector3(...m.pom)) : c
 }
 function osnovna(m: Mesto, k: Kostur): THREE.Vector3 {
   if (m.ruke) {
@@ -150,6 +159,7 @@ function osnovna(m: Mesto, k: Kostur): THREE.Vector3 {
   }
   if (m.ruka) {
     const c = k.hvat[m.ruka].clone()
+    if (m.naVisini) c.y = m.naVisini
     return m.p ? c.add(pomak(m, k)) : c
   }
   if (m.kost) return k.naKosti(m.kost, m.strana ?? 'L', m.p ?? [0, 0, 0])
@@ -166,6 +176,8 @@ function pomak(m: Mesto, k: Kostur) {
   return o.clone().multiplyScalar(x).addScaledVector(l, y).addScaledVector(o.clone().cross(l), z)
 }
 function osa(m: Mesto, k: Kostur): THREE.Vector3 {
+  if (m.uzKa) return new THREE.Vector3(...m.ka!).sub(osnovna(m, k)).normalize()
+  if (m.preko) return k.hvat.L.clone().sub(k.hvat.D).cross(k.osaHvata.L).normalize()
   if (m.kost && m.o) return k.naKosti(m.kost, m.strana ?? 'L', m.o, true).normalize()
   if (m.o) return new THREE.Vector3(...m.o).normalize()
   if (m.osovina) return X.clone()
@@ -215,9 +227,10 @@ export class Oprema {
   }
 
   /** gabarit, za kadar i postolje; dugačka šipka ne sme da odgurne figuru u daljinu */
-  granice(samoPod = false) {
+  granice(samoPod = false, samo?: Predmet['t']) {
     const b = new THREE.Box3()
     for (const { p, m } of this.stvari) {
+      if (samo && p.t !== samo) continue
       m.geometry.computeBoundingBox()
       const k = m.geometry.boundingBox!.clone().applyMatrix4(m.matrix)
       if (samoPod && k.min.y > 0.06) continue

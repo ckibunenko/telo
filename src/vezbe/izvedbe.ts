@@ -1,10 +1,12 @@
 /** Kako se koja vežba izvodi: početni i krajnji položaj i sprava. Ključ je naziv vežbe iz spiska. */
 import type { Noga, Ruka, V3 } from '../figura/Kostur'
 import * as g from './gradja'
+import { drziSediste, latMasina, masinaZaNoge, potkolenica, sipka, STRANE, uLatu, V_RUCKA, veslacka } from './gradja'
+import { NOGE } from './noge'
 import type { Predmet } from './oprema'
-
-const STRANE = [['L', 1], ['D', -1]] as const
-const sipka = (teg = 0.2): Predmet => ({ t: 'sipka', na: g.RUKE, teg })
+import { POTISCI } from './potisci'
+import { TRBUH } from './trbuh'
+import { VUCENJA } from './vucenja'
 
 // ---- grudi
 const kosiPotisak = g.ledja(38, 0.46)
@@ -15,28 +17,8 @@ const LUK_BUCICA = { izboci: [0.022, 0, -0.014] as V3 }
 /** šipka pored lica prolazi malo napred */
 const ISPRED_LICA = { izboci: [0, 0, 0.028] as V3 }
 
-// ---- vučenje na lat mašini: butine ispod jastuka, sajla odozgo
-const uLatu = [g.sed({ nagib: -4 }), g.sed({ nagib: -14 })] as [g.Telo, g.Telo]
-const latMasina = (): Predmet[] => [
-  ...g.sediste(uLatu[0]), g.valjak([0, 0.745, 0.24], 0.5, 0.06), g.cev([0, 0.72, 0.24], [0, 0.72, 0.66]),
-  g.kutija([0, 1.25, 0.72], [0.09, 2.5, 0.09]), g.kutija([0, 2.48, 0.42], [0.05, 0.05, 0.6]), g.kutija([0, 0.03, 0.72], [0.6, 0.06, 0.3]), ...g.sajla([0, 2.42, 0.16], g.RUKE, false),
-]
-const veslacka = (sajla: V3): Predmet[] => [
-  g.kutija([0, 0.32, 0], [0.34, 0.08, 0.7], 'jastuk', undefined, 0.03), g.kutija([0, 0.15, 0.1], [0.08, 0.26, 0.9]), g.kutija([0, 0.27, 0.757], [0.5, 0.025, 0.36], 'metal', [0, 0.208, -0.978]), g.kutija([0, 0.11, 0.6], [0.08, 0.08, 0.36]),
-  g.kutija([0, 0.025, -0.28], [0.46, 0.05, 0.08]), ...g.sajla(sajla, g.RUKE),
-]
-const V_RUCKA = () => [...g.rucke(), g.drska(0.13)]
-
-// ---- noge na mašini: butina leži, radi potkolenica
-const potkolenica = (gg: V3, sk = 0): Noga => ({ b: [0.06, -0.01, 1], g: gg, kol: [0.08, 1, 0], sk })
-const drziSediste: Ruka = { s: [0.25, 0.555, -0.05], lakat: [0.8, 0, -1], dlan: [-1, 0, 0], osa: [0, 0, 1] }
-const masinaZaNoge = (t: g.Telo, valjak: V3, jastuk: Predmet[] = []): Predmet[] => [
-  ...g.sediste(t, { d: 0.5, napred: 0.13 }), g.naslon(t), ...g.toranj(-0.62), ...jastuk, ...g.rucke(),
-  { t: 'valjak', na: { kost: 'cevanica', strana: 'L', p: valjak, o: [1, 0, 0] }, r: 0.05, d: 0.36, mat: 'jastuk' },
-  ...STRANE.map(([s, x]): Predmet => ({ t: 'linija', od: { p: [x * 0.24, t.kuk[1] - 0.02, 0.42] }, do: { kost: 'cevanica', strana: s, p: [0.17, valjak[1], valjak[2]] }, r: 0.018 })),
-]
-
 export const IZVEDBE: Record<string, () => g.Izvedba> = {
+  ...POTISCI, ...VUCENJA, ...NOGE, ...TRBUH,
   // ------------------------------------------------ grudi
   'Barbell Incline Bench Press - Medium Grip': () => ({ f: g.faze(kosiPotisak, g.iznadRamena(kosiPotisak, 0.34, 0.672), g.naGrudima(kosiPotisak, 0.34, 1.355)), spust: true, o: [...g.kosaKlupa(kosiPotisak), sipka()], put: 'pravo', nacin: { oslonac: true, tempo: [0.6, 2, 0.16, 1.5], zastoj: 0.4, napor: { sake: [0, 0, -0.018] } }, ugao: 58 }),
   'Incline Dumbbell Press': () => ({ f: g.faze(kosiPotisak, g.iznadRamena(kosiPotisak, 0.21, 0.672), g.naGrudima(kosiPotisak, 0.375, 1.35, 0.15)), spust: true, o: [...g.kosaKlupa(kosiPotisak), ...g.bucice()], put: LUK_BUCICA, nacin: { oslonac: true, tempo: [0.55, 1.9, 0.16, 1.45], zastoj: 0.3 }, ugao: 52 }),
@@ -68,6 +50,7 @@ export const IZVEDBE: Record<string, () => g.Izvedba> = {
     const hvat = { dlan: [0, 0, 1] as V3, osa: [1, 0, 0] as V3 }
     return { f: g.faze(t, { ...hvat, s: [0.33, 1.18, 0.1], lakat: [0.6, -1, 0.1] }, { ...hvat, s: [0.235, 1.775, -0.03], lakat: [1, -0.4, 0.4] }), o: [...g.sediste(t), g.naslon(t), ...g.toranj(-0.66), ...g.rucke(), ...g.poluge(0.42, y, z)], put: { osovina: [y, z] }, nacin: { oslonac: true, zastoj: 0.35, red: { rame: -0.4 } }, ugao: 38 }
   },
+  'Machine Shoulder (Military) Press': () => IZVEDBE['Machine Shoulder Press'](),
   'Machine Lateral Raise': () => {
     const t = g.sed()
     const r = (gore: number): Ruka => ({ prema: 'grudi', n: gore ? [1, -0.04, 0.06] : [0.14, -1, 0.02], p: gore ? [0.04, -0.03, 1] : [0.0, -0.04, 1], dlan: gore ? [0, -1, 0] : [-1, 0, 0], lakat: [0, -0.2, -1] })
@@ -103,6 +86,7 @@ export const IZVEDBE: Record<string, () => g.Izvedba> = {
   // ------------------------------------------------ leđa
   'Lat Pulldown (Normal Grip)': () => ({ f: g.faze(uLatu, g.vuci(0, 0.32, 'nad'), g.vuci(1, 0.32, 'nad')), o: [...latMasina(), g.drska(1.05)], put: ISPRED_LICA, nacin: { tempo: [0.45, 1.25, 0.3, 2], red: { trup: 0.8, rame: 1.4 } }, ugao: 140 }),
   'Close-Grip Front Lat Pulldown': () => ({ f: g.faze(uLatu, g.vuci(0, 0.07, 'neut'), { ...g.vuci(1, 0.07, 'neut'), s: [0.07, 1.4, 0.18] }), o: [...latMasina(), ...V_RUCKA()], put: ISPRED_LICA, nacin: { tempo: [0.45, 1.25, 0.3, 2], red: { trup: 0.8, rame: 1.4 } }, ugao: 132 }),
+  'V-Bar Pulldown': () => IZVEDBE['Close-Grip Front Lat Pulldown'](),
   'Seated Cable Row (Wide Grip)': () => {
     const [a, b] = [g.niskoVeslo(10), g.niskoVeslo(-6)]
     const hvat = { dlan: [0, -1, 0] as V3, osa: [1, 0, 0] as V3 }
