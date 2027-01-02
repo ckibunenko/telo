@@ -26,8 +26,10 @@ export const OPISI: Record<string, string> = {
   'Cable Rope Twist Curl': 'Kreni sa dlanovima okrenutim jedan ka drugom i usput ih okreći nagore, tako da na kraju gledaju ka ramenima. Laktovi miruju uz telo.',
   'Cable Triceps Pushdown (Rope)': 'Nadlaktice miruju uz telo. Opruži ruke nadole i na dnu razdvoj krajeve konopca, pa vraćaj polako.',
   'Cable Overhead Triceps Extension': 'Leđima ka koturu, u iskoraku, trup blago napred. Nadlaktice miruju pored glave. Opruži ruke, pa vrati šake iza glave do punog istezanja.',
+  'Technogym Pure Strength Seated Dip': 'Butine su ispod valjaka, leđa uz naslon, ramena spuštena. Potisni ručke naniže skoro do opruženih ruku, laktovi idu unazad i ostaju blizu tela. Vraćaj polako, dok šake ne dođu do visine struka.',
   'Goblet Squat': 'Drži bučicu uspravno uz grudi. Spusti se između kolena, pete ostaju na podu, a kolena prate pravac stopala. Ustani kroz celo stopalo.',
   'Technogym Pure Strength Hack Squat': 'Leđa i kukovi su uz naslon, stopala u širini ramena. Spusti se duboko, kolena prate pravac stopala, pa potisni celim stopalom. Gore ne zaključavaj kolena.',
+  'Leg Press': 'Leđa i kukovi su ceo put uz naslon, stopala u širini ramena. Spusti ploču dok kolena ne budu savijena oko 90 stepeni, a donja leđa se ne odvajaju od naslona. Potisni celim stopalom i gore ne zaključavaj kolena.',
   'Leg Extension': 'Osa mašine je u visini kolena, leđa uz naslon. Opruži kolena do kraja, zadrži trenutak, pa spuštaj polako.',
   'Seated Leg Curl': 'Osa mašine je u visini kolena, butine su pritisnute jastukom. Povuci potkolenice pod sedište, pa vraćaj polako do skoro opruženih nogu.',
 }

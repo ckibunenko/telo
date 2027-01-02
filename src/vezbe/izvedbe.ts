@@ -182,6 +182,28 @@ export const IZVEDBE: Record<string, () => g.Izvedba> = {
     return { f: g.faze(t, r(0), r(1)), o: g.konopac([0, 1.05, -1.35]), nacin: { teret: { kg: 3, od: [0, 1.05, -1.35] }, tempo: [0.35, 1.15, 0.4, 1.9], red: { nadlaktica: -0.5 }, luk: { p: [-0.07, 0, 0] } }, ugao: 82 }
   },
 
+  'Technogym Pure Strength Seated Dip': () => {
+    // poluge se okreću nisko iza sedišta: ručke idu naniže i malo napred, a tegovi se iza ose dižu
+    const t = g.sed({ h: 0.46, nagib: -7, gl: [5, 0, 0] })
+    const [x, y, z] = [0.4, 0.447, -0.5]
+    const r = (dole: number): Ruka => ({
+      s: dole ? [0.27, 0.46, 0.085] : [0.27, 0.715, 0.02], lakat: dole ? [0.5, 0.1, -1] : [0.35, 0.3, -1], dlan: [-1, 0, 0], osa: dole ? [0, 0.02, 1] : [0, 0.45, 0.89], rame: dole ? [-5, 2] : [7, -6],
+    })
+    return {
+      f: g.faze(t, r(0), r(1)), put: { osovina: [y, z] }, nacin: { oslonac: true, tempo: [0.4, 1.2, 0.35, 1.9], zastoj: 0.3, red: { rame: 0.5 } }, ugao: 114,
+      o: [
+        ...g.sediste(t, { d: 0.4, napred: 0.08 }), g.naslon(t, { d: 0.44, od: 0.24, sir: 0.27 }), g.cev([0, 0.72, -0.22], [0, 0.05, -0.3], 0.03),
+        g.valjak([0, 0.665, 0.25], 0.46, 0.05), g.cev([0, 0.66, 0.25], [0, 0.66, 0.6], 0.024), g.kutija([0, 0.34, 0.62], [0.07, 0.68, 0.07]), g.kutija([0, 0.03, 0.62], [0.5, 0.06, 0.08]),
+        g.kutija([0, 0.03, 0], [0.08, 0.06, 1.24]), g.kutija([0, 0.03, z], [0.98, 0.06, 0.08]), g.cev([x + 0.02, y, z], [-x - 0.02, y, z], 0.03), g.kutija([0, y / 2, z], [0.08, y, 0.08]),
+        ...STRANE.flatMap(([s, k]): Predmet[] => [
+          { t: 'linija', od: { p: [k * x, y, z] }, do: { ruka: s, osovina: [k * x, y, z], p: [0, 0.5, 0] }, r: 0.026 }, { t: 'linija', od: { ruka: s, osovina: [k * x, y, z], p: [0, 0.5, 0] }, do: { ruka: s, p: [-0.06, 0, 0] }, r: 0.02 }, { t: 'valjak', na: { ruka: s }, r: 0.016, d: 0.17 },
+          { t: 'linija', od: { p: [k * x, y, z] }, do: { ruka: s, osovina: [k * x, y, z], p: [0, -0.2, 0] }, r: 0.026 },
+          { t: 'valjak', na: { ruka: s, osovina: [k * x, y, z], p: [0.09, -0.2, 0] }, r: 0.018, d: 0.24 }, { t: 'ploca', na: { ruka: s, osovina: [k * x, y, z], p: [0.1, -0.2, 0] }, r: 0.17 },
+        ]),
+      ],
+    }
+  },
+
   // ------------------------------------------------ noge
   'Goblet Squat': () => {
     const drzi: Ruka = { prema: 'grudi', s: [0.048, 1.3, 0.215], lakat: [0.55, -1, 0.1], dlan: [-1, 0.35, 0], prst: [-0.05, 0.75, 0.65], prsti: 0.15 }
@@ -209,6 +231,37 @@ export const IZVEDBE: Record<string, () => g.Izvedba> = {
           g.kutija([x * 0.33, 0.16, 0.6], [0.05, 0.3, 0.05]), g.kutija([x * 0.33, 0.03, 0.02], [0.07, 0.06, 1.3]),
         ]),
         g.kutija([0, 0.325, 0.555], [0.74, 0.03, 0.62], 'metal', [0, 0.788, -0.616]), g.kutija([0, 0.03, vrh[2]], [0.62, 0.06, 0.08]), g.kutija([0, 0.03, 0.3], [0.6, 0.06, 0.07]),
+      ],
+    }
+  },
+  'Leg Press': () => {
+    // leđa leže, ploča sa tegovima klizi po šinama pod 45° ka kukovima i od njih
+    const [nag, sina] = [38, Math.SQRT1_2]
+    const kuk: V3 = [0, 0.4, 0]
+    /** mesto na putu ploče: koliko od kukova duž šine i koliko iznad te prave */
+    const na = (duz: number, iznad = 0, x = 0): V3 => [x, kuk[1] + (duz + iznad) * sina, (duz - iznad) * sina]
+    const t = (duz: number): g.Telo => ({ kuk, trup: [-90 + nag, 0, 0], kicma: [0, 0, 0], glava: [16, 0, 0], noge: g.oba<Noga>({ s: na(duz, 0.17, 0.16), okret: 5, peta: -135, kol: [0.35, 1, -0.6] }) })
+    const drzi: Ruka = { s: [0.33, 0.44, 0.08], lakat: [1, 0.2, -0.5], dlan: [-1, 0, 0], osa: [0, 0.89, 0.46] }
+    const [a, b] = [t(0.86), t(0.53)]
+    const nn: V3 = [0, sina, sina] // pravac šine
+    const upravno: V3 = [0, sina, -sina]
+    const uzPlocu = (duz: number, iznad: number, x = 0): V3 => [x, (duz + iznad) * sina, (duz - iznad) * sina]
+    const sediste = Math.sin((nag * Math.PI) / 180)
+    return {
+      f: g.faze([a, b], drzi, drzi), spust: true, nacin: { oslonac: true, tempo: [0.55, 2.1, 0.2, 1.6], zastoj: 0.4 }, ugao: 104,
+      o: [
+        g.naslon(a, { d: 0.9, od: 0.42, sir: 0.34 }), g.kutija([0, kuk[1] - 0.15 * sediste - 0.03, 0.07], [0.36, 0.08, 0.3], 'jastuk', [0, sediste, -0.788], 0.03),
+        { t: 'kutija', na: { stopala: uzPlocu(0.035, -0.06), o: [1, 0, 0], g: nn }, m: [0.66, 0.03, 0.5], mat: 'metal' },
+        { t: 'linija', od: { stopala: uzPlocu(0.24, -0.24, 0.66) }, do: { stopala: uzPlocu(0.24, -0.24, -0.66) }, r: 0.022 },
+        g.kutija([0, 0.03, -0.35], [0.08, 0.06, 0.8]), ...[-0.74, -0.24, 1.02].map((z) => g.kutija([0, 0.03, z], [0.92, 0.06, 0.08])),
+        g.cev([0, 0.5, -0.45], [0, 0.05, -0.45], 0.03), g.cev([0, 0.7, -0.7], [0, 0.05, -0.74], 0.03), g.cev([0, 0.27, 0.03], [0, 0.05, -0.24], 0.03),
+        ...STRANE.flatMap(([s, x]): Predmet[] => [
+          { t: 'linija', od: { stopala: uzPlocu(0.04, -0.12, x * 0.24) }, do: { stopala: uzPlocu(0.24, -0.24, x * 0.24) }, r: 0.026 },
+          { t: 'kutija', na: { stopala: uzPlocu(0.24, -0.24, x * 0.42), o: [1, 0, 0], g: upravno }, m: [0.08, 0.09, 0.2], mat: 'metal' },
+          { t: 'ploca', na: { stopala: uzPlocu(0.24, -0.24, x * 0.54), o: [1, 0, 0] }, r: 0.2 }, { t: 'ploca', na: { stopala: uzPlocu(0.24, -0.24, x * 0.585), o: [1, 0, 0] }, r: 0.2 },
+          g.cev(na(-0.42, -0.07, x * 0.42), na(1.44, -0.07, x * 0.42), 0.028), g.kutija([x * 0.42, 0.68, 1.02], [0.06, 1.3, 0.06]), g.kutija([x * 0.42, 0.03, 0.1], [0.07, 0.06, 1.9]),
+          g.rucka(s, 0.15), { t: 'linija', od: { ruka: s, p: [-0.06, 0, 0] }, do: { p: na(0.12, -0.07, x * 0.42) }, r: 0.016 },
+        ]),
       ],
     }
   },

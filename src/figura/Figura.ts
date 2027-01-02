@@ -740,7 +740,14 @@ export class Figura {
   }
   najvidljivost = 0
 
+  /** najdalje dokle se sme udaljiti: duga sprava na uskom ekranu traži više od cele figure */
+  private granicaDaljine() {
+    return Math.max(9, this.dom.d * 1.3)
+  }
+
   private leti(poz: THREE.Vector3, meta: THREE.Vector3, odmah = false) {
+    // dok kamera leti, granica je ona šira od polaska i dolaska, da je ne bi zaustavila na pola puta
+    this.kontrole.maxDistance = odmah ? this.granicaDaljine() : Math.max(this.kontrole.maxDistance, this.granicaDaljine())
     if (odmah) {
       this.kamera.position.copy(poz)
       this.kontrole.target.copy(meta)
@@ -768,7 +775,7 @@ export class Figura {
     const s = this.slobodno
     this.kamera.setViewOffset(w, h, w / 2 - (s.l + s.r) / 2, h / 2 - (s.t + s.b) / 2, w, h)
     this.kamera.updateProjectionMatrix()
-    this.kontrole.maxDistance = Math.max(9, this.udaljenost() * 1.3)
+    this.kontrole.maxDistance = this.granicaDaljine()
     this.rtBoja?.dispose()
     this.rtId?.dispose()
     this.rtBoja = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.HalfFloatType })
@@ -806,7 +813,10 @@ export class Figura {
       s0.radius += (s1.radius - s0.radius) * k
       this.kontrole.target.lerp(meta, k)
       this.kamera.position.copy(this.kontrole.target).add(new THREE.Vector3().setFromSpherical(s0))
-      if (Math.abs(dth) < 0.002 && Math.abs(s1.radius - s0.radius) < 0.003) this.kameraCilj = null
+      if (Math.abs(dth) < 0.002 && Math.abs(s1.radius - s0.radius) < 0.003) {
+        this.kameraCilj = null
+        this.kontrole.maxDistance = this.granicaDaljine()
+      }
       this.prljavo = true
     }
     this.kontrole.update()

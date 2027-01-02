@@ -5,7 +5,7 @@
 3D atlas mišića i skeleta sa 648 vežbi, u dva taba:
 
 - **Mišići**: šta svaki mišić radi, odakle polazi, gde se pripaja i koji ga živac pokreće, plus provera znanja u kojoj mišić pronalaziš na telu.
-- **Vežbe**: koji mišići rade u vežbi i koje vežbe rade izabrani mišić. Za 30 vežbi telo i samo pokazuje pokret, sa spravom.
+- **Vežbe**: koji mišići rade u vežbi i koje vežbe rade izabrani mišić. Za 32 vežbe telo i samo pokazuje pokret, sa spravom.
 
 ## Pokretanje
 

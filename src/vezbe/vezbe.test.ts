@@ -60,6 +60,24 @@ describe('pokret', () => {
     expect(Math.max(...r) - Math.min(...r)).toBeLessThan(0.025)
   })
 
+  it('nožna presa: ploča ide pravo duž šina, a stopala ostaju na njoj', () => {
+    const i = izvedba('Leg Press')!
+    const tok = new Tok(kostur, i)
+    const p = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      kostur.primeni(tok.poza(t), !!i.put)
+      const [prst, peta] = ([[0.1, 0, 0.085], [0.086, 0, -0.07]] as V3[]).map((x) => kostur.naKosti('stopalo', 'L', x))
+      return { prst, peta }
+    })
+    const sina = new Vector3(0, 1, 1).normalize()
+    for (const { prst, peta } of p) {
+      const put = prst.clone().sub(p[0].prst)
+      expect(put.addScaledVector(sina, -put.dot(sina)).length()).toBeLessThan(0.004)
+      // ceo taban je na ploči
+      expect(Math.abs(prst.clone().sub(peta).dot(sina))).toBeLessThan(0.02)
+    }
+    expect(p[0].prst.distanceTo(p[4].prst)).toBeGreaterThan(0.25)
+  })
+
   /** vežbe u kojima obe šake drže dršku, a ne oslanjaju se na telo ili teg */
   const drzi = IZVODIVE.filter((n) => izvedba(n)!.f.every((p) => [p.ruke.L, p.ruke.D].every((r) => (r.prsti ?? 1) === 1 && !r.prst)))
   it.each(drzi)('%s: ručje nije prelomljeno, a prsti su obavijeni oko drške', (naziv) => {
@@ -135,6 +153,8 @@ describe('pokret', () => {
         if (trzaj > 0.0045) expect(`${TACKE[k >> 1][0]} slika ${n}: ${(trzaj * 1000).toFixed(1)} mm`).toBe('')
       }
     })
-    i.f[0].noge.L.s && expect(Math.max(...putanja.map((p) => p[12].distanceTo(putanja[0][12])))).toBeLessThan(0.02)
+    // u nožnoj presi stopala guraju ploču, svuda drugde stoje
+    const [a, b] = i.f.map((p) => p.noge.L.s)
+    if (a && String(a) === String(b)) expect(Math.max(...putanja.map((p) => p[12].distanceTo(putanja[0][12])))).toBeLessThan(0.02)
   })
 })

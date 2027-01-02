@@ -18,6 +18,8 @@ export interface Mesto {
   /** pomeri mesto ka ovoj tački sobe za toliko metara (spoj konopca i sajle) */
   ka?: V3
   za?: number
+  /** sredina između jastučića oba stopala, pomerena za toliko u sobi: kolica nožne prese */
+  stopala?: V3
   /** osa poluge koju drži `ruka`: tada je p = [upolje, duž poluge od ose, upravno na nju] */
   osovina?: V3
   /** toliko se digne (m) od početnog do krajnjeg položaja: tegovi mašine */
@@ -128,6 +130,8 @@ function napravi(p: Predmet): THREE.BufferGeometry {
 // ------------------------------------------------------------------ mesto u trenutku
 
 const Y = new THREE.Vector3(0, 1, 0)
+/** zglob palca i prstiju, kao da figura stoji */
+const JASTUCIC: V3 = [0.1, 0.018, 0.085]
 function tacka(m: Mesto, k: Kostur): THREE.Vector3 {
   const c = osnovna(m, k)
   return m.ka ? c.add(new THREE.Vector3(...m.ka).sub(c).setLength(m.za ?? 0.1)) : c
@@ -138,6 +142,7 @@ function osnovna(m: Mesto, k: Kostur): THREE.Vector3 {
     if (m.p) c.add(pomak(m, k))
     return c
   }
+  if (m.stopala) return k.naKosti('stopalo', 'L', JASTUCIC).add(k.naKosti('stopalo', 'D', JASTUCIC)).multiplyScalar(0.5).add(new THREE.Vector3(...m.stopala))
   if (m.osovina) {
     const [x, y, z] = m.p ?? [0, 0, 0]
     const e = duzPoluge(m, k)
